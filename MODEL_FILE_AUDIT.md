@@ -1,6 +1,6 @@
 # Аудит соответствия моделей и HTML-результатов
 
-Проверено: 2026-09-28 по таблице «Performance Model Ranking» (<https://docs.google.com/spreadsheets/d/1p5qP3V7fjXSbrdtDDQ6SgDxBsYxhlo21-lys-UicUxw/edit>), выгрузка от 2026-09-28 20:15.
+Проверено: 2026-09-28 по таблице «Performance Model Ranking» (<https://docs.google.com/spreadsheets/d/1p5qP3V7fjXSbrdtDDQ6SgDxBsYxhlo21-lys-UicUxw/edit>), выгрузка от 2026-09-28 23:30.
 
 ## Правила
 
@@ -16,8 +16,8 @@
 |---|---:|
 | Строк в таблице | 239 |
 | HTML-файлов на диске | 239 |
-| Корректные непустые результаты | 206 |
-| Корректные плейсхолдеры (0 байт) | 33 |
+| Корректные непустые результаты | 209 |
+| Корректные плейсхолдеры (0 байт) | 30 |
 | Контент без времени | 0 |
 | Время без контента | 0 |
 | Строк без файла | 0 |
@@ -92,9 +92,9 @@
 | 52 | Anthropic | Claude Fable 5.1 Medium | пусто | `anthropic/claude-fable-5-1-medium.html` | 0 | PLACEHOLDER |
 | 53 | Anthropic | Claude Fable 5.1 Max | 76,48 | `anthropic/claude-fable-5-1-max.html` | 151643 | READY |
 | 54 | Anthropic | Claude Fable 5.1 Ultracode | пусто | `anthropic/claude-fable-5-1-ultracode.html` | 0 | PLACEHOLDER |
-| 55 | Anthropic | Claude Sonnet 5.5 Low | пусто | `anthropic/claude-sonnet-5-5-low.html` | 0 | PLACEHOLDER |
-| 56 | Anthropic | Claude Sonnet 5.5 High | пусто | `anthropic/claude-sonnet-5-5-high.html` | 0 | PLACEHOLDER |
-| 57 | Anthropic | Claude Sonnet 5.5 Max | пусто | `anthropic/claude-sonnet-5-5-max.html` | 0 | PLACEHOLDER |
+| 55 | Anthropic | Claude Sonnet 5.5 Low | 11,35 | `anthropic/claude-sonnet-5-5-low.html` | 64885 | READY |
+| 56 | Anthropic | Claude Sonnet 5.5 High | 85,01 | `anthropic/claude-sonnet-5-5-high.html` | 323505 | READY |
+| 57 | Anthropic | Claude Sonnet 5.5 Max | 176,22 | `anthropic/claude-sonnet-5-5-max.html` | 404290 | READY |
 | 58 | Anthropic | Claude Sonnet 5.5 Ultracode | пусто | `anthropic/claude-sonnet-5-5-ultracode.html` | 0 | PLACEHOLDER |
 | 59 | Anthropic | Claude Opus 5.5 Low | пусто | `anthropic/claude-opus-5-5-low.html` | 0 | PLACEHOLDER |
 | 60 | Anthropic | Claude Opus 5.5 Medium | 51,07 | `anthropic/claude-opus-5-5-medium.html` | 231116 | READY |
