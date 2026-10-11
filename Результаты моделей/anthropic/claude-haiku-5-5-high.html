@@ -1,0 +1,2096 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Voxel Sandbox</title>
+<style>
+  :root {
+    --ui-bg: rgba(18, 20, 24, 0.88);
+    --ui-edge: #0b0c0e;
+    --slot-bg: rgba(44, 46, 52, 0.92);
+    --slot-hi: #f5f5f5;
+    --text: #f2f2f2;
+    --muted: #9aa0aa;
+    --danger: #e0524a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1a2b; color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; user-select: none; }
+  canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; }
+  #crosshair { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; transform: translate(-50%, -50%); }
+  #crosshair::before, #crosshair::after { content: ""; position: absolute; background: #fff; mix-blend-mode: difference; }
+  #crosshair::before { left: 10px; top: 0; width: 2px; height: 22px; }
+  #crosshair::after { top: 10px; left: 0; height: 2px; width: 22px; }
+  #crackBar { position: absolute; left: 50%; top: calc(50% + 18px); width: 60px; height: 5px; margin-left: -30px;
+    background: rgba(0,0,0,.5); border-radius: 3px; overflow: hidden; opacity: 0; transition: opacity .15s; }
+  #crackBar > div { height: 100%; width: 0%; background: #f2e35a; }
+
+  #hotbar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 4px;
+    padding: 6px; background: var(--ui-bg); border: 2px solid var(--ui-edge); border-radius: 8px; }
+  .hslot { position: relative; width: 52px; height: 52px; background: var(--slot-bg); border: 2px solid #3a3d44; border-radius: 4px; }
+  .hslot.sel { border-color: var(--slot-hi); box-shadow: 0 0 0 2px rgba(255,255,255,.25); }
+
+  #stats { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); display: flex; gap: 14px; align-items: flex-end; }
+  #hearts, #breath { display: flex; gap: 2px; }
+  .heart { width: 16px; height: 16px; background: var(--danger);
+    clip-path: polygon(50% 100%, 0 40%, 0 20%, 20% 0, 40% 0, 50% 15%, 60% 0, 80% 0, 100% 20%, 100% 40%);
+    transition: opacity .2s; }
+  .heart.empty { opacity: .22; }
+  .bubble { width: 12px; height: 12px; border-radius: 50%; background: #5fb8ff; transition: opacity .2s; }
+  .bubble.empty { opacity: 0; }
+  #selName { position: absolute; left: 50%; bottom: 152px; transform: translateX(-50%); font-size: 15px; font-weight: 600;
+    text-shadow: 1px 1px 0 #000, 0 0 6px rgba(0,0,0,.6); opacity: 0; transition: opacity .4s; white-space: nowrap; }
+  #damage { position: fixed; inset: 0; background: radial-gradient(circle, transparent 55%, rgba(220,30,30,.6) 100%);
+    opacity: 0; transition: opacity .25s; pointer-events: none; }
+  #underwater { position: fixed; inset: 0; background: rgba(40, 110, 200, .35); opacity: 0; transition: opacity .3s; pointer-events: none; }
+  #debug { position: absolute; left: 10px; top: 10px; margin: 0; font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace;
+    background: rgba(0,0,0,.45); padding: 6px 8px; border-radius: 4px; white-space: pre; display: none; }
+  #toast { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); font-size: 14px; background: rgba(0,0,0,.55);
+    padding: 6px 12px; border-radius: 6px; opacity: 0; transition: opacity .3s; pointer-events: none; white-space: nowrap; }
+  #hint { position: absolute; left: 50%; top: 50%; transform: translate(-50%, 90px); font-size: 13px; color: #ddd;
+    text-align: center; text-shadow: 0 1px 2px #000; }
+
+  #hand { position: absolute; right: 9%; bottom: 10%; width: 132px; height: 132px; image-rendering: pixelated;
+    transform-origin: 80% 100%; pointer-events: none; filter: drop-shadow(4px 6px 0 rgba(0,0,0,.35)); }
+
+  /* ---------- Panels ---------- */
+  .panel { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.42); z-index: 10; }
+  .panel.open { display: flex; }
+  .window { background: var(--ui-bg); border: 2px solid var(--ui-edge); border-radius: 10px; padding: 16px;
+    box-shadow: 0 10px 40px rgba(0,0,0,.5); max-height: 96vh; max-width: 96vw; overflow: auto; }
+  .window h2 { margin: 0 0 10px; font-size: 14px; font-weight: 700; color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
+  .row { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; justify-content: center; }
+  .grid { display: grid; gap: 4px; }
+  .slot { position: relative; width: 52px; height: 52px; background: var(--slot-bg); border: 2px solid #3a3d44; border-radius: 4px; cursor: pointer; }
+  .slot:hover { border-color: #8a909c; }
+  .slot.result { border-color: #e0b84a; }
+  .slot.hot-sel { border-color: var(--slot-hi); }
+  .arrow { font-size: 26px; color: var(--muted); }
+  .mini { font-size: 12px; color: var(--muted); margin-top: 10px; text-align: center; max-width: 360px; }
+  .count { position: absolute; right: 3px; bottom: 1px; font-size: 13px; font-weight: 700; text-shadow: 1px 1px 0 #000; pointer-events: none; }
+  .icon { position: absolute; left: 6px; top: 6px; width: 36px; height: 36px; image-rendering: pixelated; pointer-events: none; }
+  #cursorItem { position: fixed; pointer-events: none; width: 44px; height: 44px; margin: -22px 0 0 -22px; z-index: 30; display: none; }
+  #cursorItem .icon { left: 4px; top: 4px; width: 36px; height: 36px; }
+  .tip { position: fixed; pointer-events: none; font-size: 12px; background: rgba(0,0,0,.85); padding: 4px 7px; border-radius: 4px;
+    z-index: 31; display: none; white-space: nowrap; }
+  .btn { display: block; width: 260px; margin: 8px auto; padding: 10px; font: inherit; font-weight: 600; color: var(--text);
+    background: #3c4048; border: 2px solid var(--ui-edge); border-radius: 6px; cursor: pointer; }
+  .btn:hover { background: #4c515b; }
+  .btn.primary { background: #3d7d33; }
+  .btn.primary:hover { background: #4a9a3e; }
+  .btn.danger { background: #7c3530; }
+  .btn.danger:hover { background: #963f39; }
+  .setting { display: flex; align-items: center; justify-content: space-between; width: 300px; margin: 8px auto; gap: 10px; font-size: 14px; }
+  .setting input[type=range] { width: 140px; }
+  .setting b { display: inline-block; width: 44px; text-align: right; font-weight: 600; }
+
+  #title { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: linear-gradient(#5aa7e8, #bfe3ff 70%, #e9f7ff); z-index: 20; transition: opacity .6s; }
+  #title.hidden { opacity: 0; pointer-events: none; }
+  #title h1 { font-size: 64px; margin: 0; color: #fff; text-shadow: 3px 3px 0 #2f4d1f, 0 0 20px rgba(0,0,0,.25); letter-spacing: .02em; }
+  #title p { color: #24405e; margin: 4px 0 26px; font-size: 15px; }
+  #title .btn { width: 280px; background: #3d7d33; }
+  #title .btn.alt { background: #3c4048; }
+  #loading { position: absolute; bottom: 30px; color: #1d3550; font-size: 14px; min-height: 18px; }
+
+  #death { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center;
+    background: rgba(110, 0, 0, .6); z-index: 15; }
+  #death.open { display: flex; }
+  #death h1 { font-size: 48px; margin: 0 0 16px; text-shadow: 2px 2px 0 #000; }
+  #death .mini { color: #ffd; }
+  #unsupported { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; padding: 24px;
+    text-align: center; z-index: 40; background: #111; }
+</style>
+</head>
+<body>
+
+<canvas id="game"></canvas>
+
+<div id="hud">
+  <div id="crosshair"></div>
+  <div id="crackBar"><div></div></div>
+  <div id="selName"></div>
+  <div id="stats">
+    <div id="hearts"></div>
+    <div id="breath"></div>
+  </div>
+  <div id="hotbar"></div>
+  <img id="hand" alt="">
+  <div id="toast"></div>
+  <div id="hint"></div>
+  <pre id="debug"></pre>
+</div>
+<div id="damage"></div>
+<div id="underwater"></div>
+
+<div id="title">
+  <h1>VOXEL SANDBOX</h1>
+  <p>Mine, build, survive. Worlds are saved in this browser.</p>
+  <button class="btn primary" id="btnPlay">Continue / Play</button>
+  <button class="btn alt" id="btnNew">New World</button>
+  <div id="loading"></div>
+</div>
+
+<div class="panel" id="invPanel">
+  <div class="window">
+    <h2>Inventory</h2>
+    <div class="row" style="align-items:flex-start;">
+      <div>
+        <div class="grid" id="invMain" style="grid-template-columns: repeat(9, 52px);"></div>
+        <div class="mini">Click picks up or places a stack. Right-click splits. Shift-click moves to the hotbar or inventory.</div>
+      </div>
+      <div>
+        <h2>Crafting (3x3)</h2>
+        <div class="row" style="flex-wrap:nowrap; gap:12px;">
+          <div class="grid" id="craftGrid" style="grid-template-columns: repeat(3, 52px);"></div>
+          <div class="arrow">→</div>
+          <div class="slot result" id="craftOut"></div>
+        </div>
+        <div class="mini">Shapeless recipes: place exactly the ingredients in any cells.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="panel" id="pausePanel">
+  <div class="window" style="text-align:center;">
+    <h2>Paused</h2>
+    <button class="btn primary" id="btnResume">Resume</button>
+    <div class="setting"><span>Render distance</span><span><input type="range" id="setRender" min="2" max="8" step="1"> <b id="valRender"></b></span></div>
+    <div class="setting"><span>Mouse sensitivity</span><span><input type="range" id="setSens" min="0.2" max="2.5" step="0.05"> <b id="valSens"></b></span></div>
+    <div class="setting"><span>Field of view</span><span><input type="range" id="setFov" min="60" max="100" step="1"> <b id="valFov"></b></span></div>
+    <div class="setting"><span>Volume</span><span><input type="range" id="setVol" min="0" max="1" step="0.05"> <b id="valVol"></b></span></div>
+    <button class="btn" id="btnSave">Save now</button>
+    <button class="btn danger" id="btnQuit">Save &amp; quit to title</button>
+    <div class="mini">WASD move · Space jump (double-tap to fly) · Shift sneak · Ctrl sprint · LMB mine · RMB place · 1–9 / wheel select · E inventory · F3 debug · Esc pause</div>
+  </div>
+</div>
+
+<div id="death">
+  <h1>You died</h1>
+  <button class="btn primary" id="btnRespawn">Respawn</button>
+  <div class="mini">Your items were dropped where you fell.</div>
+</div>
+
+<div id="cursorItem"></div>
+<div class="tip" id="tip"></div>
+<div id="unsupported">WebGL is required to run this game.</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+// ============================================================
+// Config
+// ============================================================
+const CHUNK = 16;              // horizontal chunk size
+const H = 96;                  // world height in blocks
+const SEA = 30;                // water fills air up to this y (inclusive)
+const GEN_PER_FRAME = 2;       // chunks generated per frame
+const MESH_PER_FRAME = 3;      // chunks meshed per frame
+const SAVE_KEY = 'voxel-sandbox-save-v1';
+const SETTINGS_KEY = 'voxel-sandbox-settings-v1';
+
+// ============================================================
+// Seeded noise
+// ============================================================
+function hash2(x, y, seed) {
+  let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1442695041) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function hash3(x, y, z, seed) {
+  let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 2147483647) + Math.imul(seed, 1442695041) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+const fade = t => t * t * t * (t * (t * 6 - 15) + 10);
+const lerp = (a, b, t) => a + (b - a) * t;
+function noise2(x, y, seed) {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  const u = fade(x - xi), v = fade(y - yi);
+  const a = hash2(xi, yi, seed), b = hash2(xi + 1, yi, seed);
+  const c = hash2(xi, yi + 1, seed), d = hash2(xi + 1, yi + 1, seed);
+  return lerp(lerp(a, b, u), lerp(c, d, u), v); // 0..1
+}
+function fbm2(x, y, seed, oct = 4) {
+  let amp = 0.5, freq = 1, sum = 0, norm = 0;
+  for (let i = 0; i < oct; i++) {
+    sum += amp * noise2(x * freq, y * freq, seed + i * 101);
+    norm += amp; amp *= 0.5; freq *= 2;
+  }
+  return sum / norm; // 0..1
+}
+function noise3(x, y, z, seed) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  const xf = fade(x - xi), yf = fade(y - yi), zf = fade(z - zi);
+  const c000 = hash3(xi, yi, zi, seed),     c100 = hash3(xi + 1, yi, zi, seed);
+  const c010 = hash3(xi, yi + 1, zi, seed), c110 = hash3(xi + 1, yi + 1, zi, seed);
+  const c001 = hash3(xi, yi, zi + 1, seed), c101 = hash3(xi + 1, yi, zi + 1, seed);
+  const c011 = hash3(xi, yi + 1, zi + 1, seed), c111 = hash3(xi + 1, yi + 1, zi + 1, seed);
+  return lerp(lerp(lerp(c000, c100, xf), lerp(c010, c110, xf), yf),
+              lerp(lerp(c001, c101, xf), lerp(c011, c111, xf), yf), zf);
+}
+function rng(seed) { // deterministic PRNG for placement
+  let s = seed >>> 0;
+  return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+// ============================================================
+// Block & item registry
+// ============================================================
+const AIR = 0, GRASS = 1, DIRT = 2, STONE = 3, SAND = 4, GRAVEL = 5, WOOD = 6, LEAVES = 7,
+  PLANKS = 8, COBBLE = 9, GLASS = 10, WATER = 11, COAL_ORE = 12, IRON_ORE = 13, BEDROCK = 14,
+  LAVA = 15, POPPY = 16, COAL = 17, IRON = 18, STICK = 19;
+// Tools (items only)
+const PICK_WOOD = 100, PICK_STONE = 101, PICK_IRON = 102, AXE_WOOD = 103, SHOVEL_WOOD = 104;
+
+// Atlas tile indices (see buildAtlas)
+const T = {
+  GRASS_TOP: 0, GRASS_SIDE: 1, DIRT: 2, STONE: 3, SAND: 4, GRAVEL: 5, LOG_SIDE: 6, LOG_TOP: 7,
+  LEAVES: 8, PLANKS: 9, COBBLE: 10, GLASS: 11, WATER: 12, COAL_ORE: 13, IRON_ORE: 14, BEDROCK: 15,
+  LAVA: 16, POPPY: 17, COAL: 18, IRON: 19, STICK: 20, PICK_WOOD: 21, PICK_STONE: 22, PICK_IRON: 23,
+  AXE_WOOD: 24, SHOVEL_WOOD: 25
+};
+const TILE_COUNT = 26;
+
+// Block definitions.
+//   tiles: [top, side, bottom] tile ids
+//   hard: seconds to break with bare hands at speed 1 (-1 = unbreakable)
+//   tool: which tool class speeds it up; tier: minimum pickaxe/axe/shovel tier to yield the drop
+//   drop: item id yielded (defaults to the block itself)
+const BLOCKS = {
+  [GRASS]:    { name: 'Grass Block', tiles: [T.GRASS_TOP, T.GRASS_SIDE, T.DIRT], hard: 0.6, tool: 'shovel', drop: DIRT },
+  [DIRT]:     { name: 'Dirt',        tiles: [T.DIRT, T.DIRT, T.DIRT],            hard: 0.6, tool: 'shovel' },
+  [STONE]:    { name: 'Stone',       tiles: [T.STONE, T.STONE, T.STONE],        hard: 1.6, tool: 'pick', tier: 1, drop: COBBLE },
+  [SAND]:     { name: 'Sand',        tiles: [T.SAND, T.SAND, T.SAND],           hard: 0.5, tool: 'shovel' },
+  [GRAVEL]:   { name: 'Gravel',      tiles: [T.GRAVEL, T.GRAVEL, T.GRAVEL],     hard: 0.6, tool: 'shovel' },
+  [WOOD]:     { name: 'Oak Log',     tiles: [T.LOG_TOP, T.LOG_SIDE, T.LOG_TOP], hard: 2.0, tool: 'axe' },
+  [LEAVES]:   { name: 'Leaves',      tiles: [T.LEAVES, T.LEAVES, T.LEAVES],     hard: 0.2, tool: null, cutout: true },
+  [PLANKS]:   { name: 'Oak Planks',  tiles: [T.PLANKS, T.PLANKS, T.PLANKS],     hard: 2.0, tool: 'axe' },
+  [COBBLE]:   { name: 'Cobblestone', tiles: [T.COBBLE, T.COBBLE, T.COBBLE],     hard: 2.0, tool: 'pick', tier: 1 },
+  [GLASS]:    { name: 'Glass',       tiles: [T.GLASS, T.GLASS, T.GLASS],        hard: 0.3, tool: null, transparent: true },
+  [WATER]:    { name: 'Water',       tiles: [T.WATER, T.WATER, T.WATER],        hard: -1, liquid: true, transparent: true },
+  [LAVA]:     { name: 'Lava',        tiles: [T.LAVA, T.LAVA, T.LAVA],           hard: -1, liquid: true, light: true },
+  [COAL_ORE]: { name: 'Coal Ore',    tiles: [T.COAL_ORE, T.COAL_ORE, T.COAL_ORE], hard: 2.4, tool: 'pick', tier: 1, drop: COAL },
+  [IRON_ORE]: { name: 'Iron Ore',    tiles: [T.IRON_ORE, T.IRON_ORE, T.IRON_ORE], hard: 3.0, tool: 'pick', tier: 2, drop: IRON },
+  [BEDROCK]:  { name: 'Bedrock',     tiles: [T.BEDROCK, T.BEDROCK, T.BEDROCK],  hard: -1 },
+  [POPPY]:    { name: 'Poppy',       tiles: [T.POPPY, T.POPPY, T.POPPY],        hard: 0, tool: null, cross: true },
+};
+// Items (not placeable as blocks)
+const ITEMS = {
+  [COAL]:        { name: 'Coal',         tile: T.COAL },
+  [IRON]:        { name: 'Raw Iron',     tile: T.IRON },
+  [STICK]:       { name: 'Stick',        tile: T.STICK },
+  [PICK_WOOD]:   { name: 'Wooden Pickaxe',  tile: T.PICK_WOOD,   tool: 'pick', tier: 1, speed: 2.0, max: 1 },
+  [PICK_STONE]:  { name: 'Stone Pickaxe',   tile: T.PICK_STONE,  tool: 'pick', tier: 2, speed: 3.5, max: 1 },
+  [PICK_IRON]:   { name: 'Iron Pickaxe',    tile: T.PICK_IRON,   tool: 'pick', tier: 3, speed: 5.0, max: 1 },
+  [AXE_WOOD]:    { name: 'Wooden Axe',      tile: T.AXE_WOOD,    tool: 'axe',  tier: 1, speed: 2.0, max: 1 },
+  [SHOVEL_WOOD]: { name: 'Wooden Shovel',   tile: T.SHOVEL_WOOD, tool: 'shovel', tier: 1, speed: 2.0, max: 1 },
+};
+const PLACEABLE = [GRASS, DIRT, STONE, SAND, GRAVEL, WOOD, LEAVES, PLANKS, COBBLE, GLASS, COAL_ORE, IRON_ORE, POPPY];
+
+const info = id => BLOCKS[id] || ITEMS[id] || null;
+const itemName = id => (info(id) && info(id).name) || '?';
+const maxStack = id => (ITEMS[id] && ITEMS[id].max) || 64;
+
+// Shapeless recipes: exact multiset match against the 3x3 grid.
+const RECIPES = [
+  { ing: { [WOOD]: 1 },                       out: [PLANKS, 4] },
+  { ing: { [PLANKS]: 2 },                     out: [STICK, 4] },
+  { ing: { [PLANKS]: 3, [STICK]: 2 },         out: [PICK_WOOD, 1] },
+  { ing: { [COBBLE]: 3, [STICK]: 2 },         out: [PICK_STONE, 1] },
+  { ing: { [IRON]: 3, [STICK]: 2 },           out: [PICK_IRON, 1] },
+  { ing: { [PLANKS]: 4, [STICK]: 2 },         out: [AXE_WOOD, 1] },
+  { ing: { [PLANKS]: 1, [STICK]: 2 },         out: [SHOVEL_WOOD, 1] },
+];
+
+// ============================================================
+// Procedural texture atlas (16px tiles, 8 per row)
+// ============================================================
+const TILE_PX = 16, ATLAS_COLS = 8, ATLAS_ROWS = 4;
+const atlasCanvas = document.createElement('canvas');
+atlasCanvas.width = ATLAS_COLS * TILE_PX;
+atlasCanvas.height = ATLAS_ROWS * TILE_PX;
+const atlasCtx = atlasCanvas.getContext('2d');
+
+const clampC = v => Math.max(0, Math.min(255, Math.round(v)));
+function paintTile(t) {
+  const ox = (t % ATLAS_COLS) * TILE_PX, oy = Math.floor(t / ATLAS_COLS) * TILE_PX;
+  const r = rng(t * 977 + 13);
+  const put = (x, y, c) => { atlasCtx.fillStyle = c; atlasCtx.fillRect(ox + x, oy + y, 1, 1); };
+  const jit = (b, amt) => { const k = (r() - 0.5) * amt;
+    return `rgb(${clampC(b[0] + k)},${clampC(b[1] + k)},${clampC(b[2] + k)})`; };
+  const fill = (b, amt) => { for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) put(x, y, jit(b, amt)); };
+  const line = (x0, y0, x1, y1, c) => { const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+    for (let i = 0; i <= n; i++) put(Math.round(x0 + (x1 - x0) * i / n), Math.round(y0 + (y1 - y0) * i / n), c); };
+  switch (t) {
+    case T.GRASS_TOP: fill([96, 170, 64], 46); break;
+    case T.GRASS_SIDE:
+      fill([134, 96, 60], 36);
+      for (let x = 0; x < 16; x++) for (let y = 0; y < 16; y++) {
+        if (y < 4 || (y < 6 && r() < 0.5)) put(x, y, jit([96, 170, 64], 40));
+      }
+      break;
+    case T.DIRT: fill([134, 96, 60], 40); break;
+    case T.STONE: fill([128, 128, 128], 34); for (let i = 0; i < 18; i++) put(r() * 16 | 0, r() * 16 | 0, jit([100, 100, 100], 20)); break;
+    case T.SAND: fill([222, 208, 150], 22); break;
+    case T.GRAVEL: fill([130, 126, 122], 70); for (let i = 0; i < 20; i++) put(r() * 16 | 0, r() * 16 | 0, jit([80, 78, 76], 30)); break;
+    case T.LOG_SIDE:
+      for (let x = 0; x < 16; x++) for (let y = 0; y < 16; y++) put(x, y, jit(x % 4 === 0 ? [72, 52, 32] : [104, 78, 46], 22));
+      break;
+    case T.LOG_TOP:
+      for (let x = 0; x < 16; x++) for (let y = 0; y < 16; y++) {
+        const d = Math.hypot(x - 7.5, y - 7.5);
+        put(x, y, jit(Math.floor(d) % 2 ? [150, 110, 62] : [196, 156, 98], 16));
+      }
+      break;
+    case T.LEAVES:
+      for (let x = 0; x < 16; x++) for (let y = 0; y < 16; y++) if (r() > 0.16) put(x, y, jit([56, 128, 40], 46));
+      break;
+    case T.PLANKS:
+      for (let x = 0; x < 16; x++) for (let y = 0; y < 16; y++) {
+        const board = Math.floor(y / 4);
+        const seam = y % 4 === 0 || (x + board * 5) % 8 === 7;
+        put(x, y, seam ? 'rgb(86,58,30)' : jit([168 + (board % 2) * 10, 126 + (board % 2) * 8, 72], 16));
+      }
+      break;
+    case T.COBBLE:
+      fill([120, 120, 120], 50);
+      for (let x = 0; x < 16; x++) for (let y = 0; y < 16; y++) {
+        if (y % 5 === 4 || (x + (Math.floor(y / 5) % 2) * 4) % 8 === 7) put(x, y, 'rgb(76,76,76)');
+      }
+      break;
+    case T.GLASS:
+      for (let x = 0; x < 16; x++) for (let y = 0; y < 16; y++) {
+        const edge = x === 0 || y === 0 || x === 15 || y === 15;
+        put(x, y, edge ? 'rgba(255,255,255,0.9)' : 'rgba(200,235,250,0.28)');
+      }
+      break;
+    case T.WATER:
+      for (let x = 0; x < 16; x++) for (let y = 0; y < 16; y++) {
+        const k = (r() - 0.5) * 40;
+        put(x, y, `rgba(${clampC(40 + k)},${clampC(104 + k)},${clampC(206 + k)},0.72)`);
+      }
+      break;
+    case T.COAL_ORE: case T.IRON_ORE: {
+      fill([128, 128, 128], 34);
+      const dot = t === T.COAL_ORE ? [34, 34, 34] : [216, 172, 140];
+      for (let i = 0; i < 9; i++) { const x = 2 + (r() * 12 | 0), y = 2 + (r() * 12 | 0);
+        put(x, y, jit(dot, 14)); put(x + 1, y, jit(dot, 14)); }
+      break;
+    }
+    case T.BEDROCK: fill([64, 64, 64], 70); break;
+    case T.LAVA: fill([226, 100, 22], 70); for (let i = 0; i < 14; i++) put(r() * 16 | 0, r() * 16 | 0, jit([255, 206, 70], 30)); break;
+    case T.POPPY:
+      for (let y = 8; y < 16; y++) put(8, y, jit([60, 140, 46], 20));
+      for (let x = 6; x <= 9; x++) for (let y = 3; y <= 6; y++) put(x, y, jit([220, 36, 40], 30));
+      put(7, 4, 'rgb(30,20,20)'); put(8, 5, 'rgb(30,20,20)');
+      break;
+    case T.COAL: for (let x = 4; x < 12; x++) for (let y = 4; y < 12; y++) put(x, y, jit([44, 44, 48], 30)); put(6, 6, '#888'); put(9, 9, '#777'); break;
+    case T.IRON: for (let x = 4; x < 12; x++) for (let y = 4; y < 12; y++) put(x, y, jit([214, 164, 124], 30)); put(7, 7, '#f1c9a6'); put(10, 9, '#a87354'); break;
+    case T.STICK: line(3, 13, 12, 4, 'rgb(150,108,60)'); line(3, 12, 12, 3, 'rgb(120,84,46)'); break;
+    case T.PICK_WOOD: case T.PICK_STONE: case T.PICK_IRON: {
+      const head = t === T.PICK_WOOD ? [168, 126, 72] : t === T.PICK_STONE ? [142, 142, 142] : [226, 226, 226];
+      line(3, 13, 10, 6, 'rgb(120,84,46)'); line(4, 13, 11, 6, 'rgb(120,84,46)');
+      for (let x = 3; x <= 13; x++) put(x, x < 6 ? 2 + (6 - x) / 2 | 0 : 2, jit(head, 12));
+      put(3, 3, jit(head, 12)); put(13, 4, jit(head, 12)); put(13, 3, jit(head, 12));
+      break;
+    }
+    case T.AXE_WOOD:
+      line(4, 13, 10, 7, 'rgb(120,84,46)'); line(5, 13, 11, 7, 'rgb(120,84,46)');
+      for (let x = 8; x <= 13; x++) for (let y = 2; y <= 6; y++) put(x, y, jit([168, 126, 72], 14));
+      break;
+    case T.SHOVEL_WOOD:
+      line(4, 13, 9, 7, 'rgb(120,84,46)'); line(5, 13, 10, 7, 'rgb(120,84,46)');
+      for (let x = 9; x <= 12; x++) for (let y = 2; y <= 7; y++) put(x, y, jit([168, 126, 72], 14));
+      break;
+  }
+}
+for (let t = 0; t < TILE_COUNT; t++) paintTile(t);
+
+// Small per-tile PNG for UI icons
+const iconCache = new Map();
+function tileURL(t) {
+  if (iconCache.has(t)) return iconCache.get(t);
+  const c = document.createElement('canvas');
+  c.width = c.height = TILE_PX;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.drawImage(atlasCanvas, (t % ATLAS_COLS) * TILE_PX, Math.floor(t / ATLAS_COLS) * TILE_PX, TILE_PX, TILE_PX, 0, 0, TILE_PX, TILE_PX);
+  const url = c.toDataURL();
+  iconCache.set(t, url);
+  return url;
+}
+// Icon tile for any block/item id
+function iconTile(id) {
+  if (BLOCKS[id]) {
+    const tl = BLOCKS[id].tiles;
+    return tl[0] === T.GRASS_TOP ? tl[1] : tl[0];
+  }
+  return ITEMS[id] ? ITEMS[id].tile : 0;
+}
+function iconImg(id) {
+  const img = document.createElement('img');
+  img.className = 'icon';
+  img.src = tileURL(iconTile(id));
+  img.alt = '';
+  img.draggable = false;
+  return img;
+}
+
+// Atlas texture and shared materials
+const atlasTex = new THREE.CanvasTexture(atlasCanvas);
+atlasTex.magFilter = THREE.NearestFilter;
+atlasTex.minFilter = THREE.NearestFilter;
+atlasTex.generateMipmaps = false;
+atlasTex.colorSpace = THREE.SRGBColorSpace;
+const MAT_SOLID = new THREE.MeshLambertMaterial({ map: atlasTex, vertexColors: true });
+const MAT_CUT = new THREE.MeshLambertMaterial({ map: atlasTex, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide });
+const MAT_LIQUID = new THREE.MeshLambertMaterial({ map: atlasTex, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+
+// ============================================================
+// World generation and chunk storage
+// ============================================================
+const cidx = (lx, y, lz) => (y * CHUNK + lz) * CHUNK + lx;
+const mod = (a, n) => ((a % n) + n) % n;
+
+class World {
+  constructor(seed) {
+    this.seed = seed;
+    this.chunks = new Map();   // "cx,cz" -> chunk
+    this.edits = new Map();    // "cx,cz" -> Map(localIdx -> blockId)
+  }
+  static key(cx, cz) { return cx + ',' + cz; }
+
+  heightAt(gx, gz) {
+    const s = this.seed;
+    const c = fbm2(gx * 0.006, gz * 0.006, s, 4);
+    const d = fbm2(gx * 0.035, gz * 0.035, s + 7, 3);
+    let h = 28 + (c - 0.5) * 60 + (d - 0.5) * 14;
+    const m = fbm2(gx * 0.012 + 300, gz * 0.012 - 200, s + 3, 3);
+    if (m > 0.58) h += (m - 0.58) * 110;   // mountain ridges
+    return Math.max(6, Math.min(H - 14, Math.floor(h)));
+  }
+  isDesert(gx, gz, h) {
+    return fbm2(gx * 0.004 + 1000, gz * 0.004 - 1000, this.seed + 11, 3) > 0.6 && h > SEA - 2 && h < SEA + 14;
+  }
+
+  generateChunk(cx, cz) {
+    const data = new Uint8Array(CHUNK * CHUNK * H);
+    const ox = cx * CHUNK, oz = cz * CHUNK, s = this.seed;
+    const colH = new Int32Array(CHUNK * CHUNK);
+    const colDesert = new Uint8Array(CHUNK * CHUNK);
+    for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
+      const gx = ox + lx, gz = oz + lz;
+      const h = this.heightAt(gx, gz);
+      colH[lz * CHUNK + lx] = h;
+      colDesert[lz * CHUNK + lx] = this.isDesert(gx, gz, h) ? 1 : 0;
+    }
+    for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
+      const gx = ox + lx, gz = oz + lz, ci = lz * CHUNK + lx;
+      const h = colH[ci], desert = colDesert[ci] === 1;
+      for (let y = 0; y < H; y++) {
+        let id = AIR;
+        if (y === 0 || (y === 1 && hash3(gx, y, gz, s + 9) < 0.6) || (y === 2 && hash3(gx, y, gz, s + 9) < 0.2)) {
+          id = BEDROCK;
+        } else if (y <= h) {
+          const depth = h - y;
+          const underwater = h <= SEA;
+          if (depth === 0) id = (desert || underwater) ? SAND : GRASS;
+          else if (depth <= 3) {
+            if (desert || underwater) id = SAND;
+            else id = noise2(gx * 0.12, gz * 0.12, s + 21) > 0.7 ? GRAVEL : DIRT;
+          } else {
+            id = STONE;
+            const r = hash3(gx, y, gz, s + 51);
+            if (r > 0.986 && y < 58) id = COAL_ORE;
+            else if (r < 0.006 && y < 36) id = IRON_ORE;
+          }
+          // caves: 3D noise carving, lava lakes near the bottom
+          if (depth > 2 && y > 2 && noise3(gx * 0.06, y * 0.085, gz * 0.06, s + 31) > 0.64) {
+            id = y <= 10 ? LAVA : AIR;
+          }
+        } else if (y <= SEA) {
+          id = WATER;
+        }
+        data[cidx(lx, y, lz)] = id;
+      }
+    }
+    // Trees: placed only well inside the chunk so canopies never cross borders.
+    const r = rng(hash2(cx, cz, s + 77) * 4294967295 >>> 0);
+    const attempts = 3 + Math.floor(r() * 3);
+    for (let a = 0; a < attempts; a++) {
+      const lx = 3 + Math.floor(r() * 10), lz = 3 + Math.floor(r() * 10);
+      const ci = lz * CHUNK + lx;
+      const h = colH[ci];
+      if (colDesert[ci] || h <= SEA + 1 || h > H - 12) continue;
+      if (data[cidx(lx, h, lz)] !== GRASS) continue;
+      const th = 4 + Math.floor(r() * 3);
+      for (let y = h + 1; y <= h + th; y++) data[cidx(lx, y, lz)] = WOOD;
+      for (let dy = th - 2; dy <= th + 1; dy++) {
+        const rad = dy >= th ? 1 : 2;
+        for (let dz = -rad; dz <= rad; dz++) for (let dx = -rad; dx <= rad; dx++) {
+          if (Math.abs(dx) === rad && Math.abs(dz) === rad && r() < 0.55) continue;
+          const x = lx + dx, z = lz + dz, y = h + dy;
+          if (y < H && data[cidx(x, y, z)] === AIR) data[cidx(x, y, z)] = LEAVES;
+        }
+      }
+    }
+    // Flowers on open grass
+    for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
+      const h = colH[lz * CHUNK + lx];
+      if (h + 1 < H && data[cidx(lx, h, lz)] === GRASS && data[cidx(lx, h + 1, lz)] === AIR
+          && hash2(ox + lx, oz + lz, s + 88) < 0.02) data[cidx(lx, h + 1, lz)] = POPPY;
+    }
+    // Apply saved player edits
+    const ed = this.edits.get(World.key(cx, cz));
+    if (ed) for (const [i, id] of ed) data[i] = id;
+    return data;
+  }
+
+  // Returns block id, BEDROCK below world, AIR above, -1 if the chunk is not loaded
+  get(gx, gy, gz) {
+    if (gy < 0) return BEDROCK;
+    if (gy >= H) return AIR;
+    const cx = Math.floor(gx / CHUNK), cz = Math.floor(gz / CHUNK);
+    const ch = this.chunks.get(World.key(cx, cz));
+    if (!ch) return -1;
+    return ch.data[cidx(mod(gx, CHUNK), gy, mod(gz, CHUNK))];
+  }
+
+  set(gx, gy, gz, id) {
+    if (gy < 0 || gy >= H) return false;
+    const cx = Math.floor(gx / CHUNK), cz = Math.floor(gz / CHUNK);
+    const ch = this.chunks.get(World.key(cx, cz));
+    if (!ch) return false;
+    const lx = mod(gx, CHUNK), lz = mod(gz, CHUNK), i = cidx(lx, gy, lz);
+    ch.data[i] = id;
+    const k = World.key(cx, cz);
+    if (!this.edits.has(k)) this.edits.set(k, new Map());
+    this.edits.get(k).set(i, id);
+    ch.dirty = true;
+    if (lx === 0) this.markDirty(cx - 1, cz);
+    if (lx === CHUNK - 1) this.markDirty(cx + 1, cz);
+    if (lz === 0) this.markDirty(cx, cz - 1);
+    if (lz === CHUNK - 1) this.markDirty(cx, cz + 1);
+    return true;
+  }
+  markDirty(cx, cz) { const c = this.chunks.get(World.key(cx, cz)); if (c) c.dirty = true; }
+
+  // Serialization of player edits only (terrain is regenerated from the seed)
+  serializeEdits() {
+    const out = [];
+    for (const [k, m] of this.edits) {
+      const flat = [];
+      for (const [i, id] of m) flat.push(i, id);
+      if (flat.length) out.push([k, flat]);
+    }
+    return out;
+  }
+  loadEdits(list) {
+    this.edits.clear();
+    for (const [k, flat] of list) {
+      const m = new Map();
+      for (let j = 0; j < flat.length; j += 2) m.set(flat[j], flat[j + 1]);
+      this.edits.set(k, m);
+    }
+  }
+}
+
+// ============================================================
+// Chunk meshing (face culling + per-vertex ambient occlusion)
+// ============================================================
+// Face basis: u x v = n, so corners c0..c3 wind counter-clockwise seen from +n.
+const FACES = [
+  { n: [ 1, 0, 0], u: [0, 0, -1], v: [0, 1, 0], k: 1 },
+  { n: [-1, 0, 0], u: [0, 0,  1], v: [0, 1, 0], k: 1 },
+  { n: [0,  1, 0], u: [0, 0,  1], v: [1, 0, 0], k: 0 },
+  { n: [0, -1, 0], u: [1, 0,  0], v: [0, 0, 1], k: 2 },
+  { n: [0, 0,  1], u: [1, 0,  0], v: [0, 1, 0], k: 1 },
+  { n: [0, 0, -1], u: [-1, 0, 0], v: [0, 1, 0], k: 1 },
+];
+const CORNER_SIGNS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+const AO_SHADE = [0.42, 0.6, 0.78, 1.0];
+const GROUP_SOLID = 0, GROUP_CUT = 1, GROUP_LIQUID = 2;
+
+// Only solid blocks occlude light and faces; water, lava, glass and plants don't.
+const occludes = id => id !== AIR && !(BLOCKS[id] && (BLOCKS[id].transparent || BLOCKS[id].liquid || BLOCKS[id].cross));
+const groupOf = bd => (bd.transparent || bd.liquid) ? GROUP_LIQUID : (bd.cutout || bd.cross) ? GROUP_CUT : GROUP_SOLID;
+const tileUV = t => {
+  const col = t % ATLAS_COLS, row = Math.floor(t / ATLAS_COLS);
+  return [col / ATLAS_COLS, 1 - (row + 1) / ATLAS_ROWS, (col + 1) / ATLAS_COLS, 1 - row / ATLAS_ROWS];
+};
+const newGroup = () => ({ p: [], n: [], c: [], uv: [], i: [], vc: 0 });
+
+function pushQuad(g, corners, n, tile, ao) {
+  const base = g.vc;
+  const [u0, v0, u1, v1] = tileUV(tile);
+  const uvs = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+  for (let k = 0; k < 4; k++) {
+    const c = corners[k], b = AO_SHADE[ao[k]];
+    g.p.push(c[0], c[1], c[2]);
+    g.n.push(n[0], n[1], n[2]);
+    g.c.push(b, b, b);
+    g.uv.push(uvs[k][0], uvs[k][1]);
+  }
+  g.vc += 4;
+  // Flip the quad diagonal to avoid anisotropic AO artifacts
+  if (ao[0] + ao[2] > ao[1] + ao[3]) g.i.push(base + 1, base + 2, base + 3, base + 1, base + 3, base);
+  else g.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
+}
+
+function groupToGeometry(g) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(g.p, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(g.n, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(g.c, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(g.uv, 2));
+  geo.setIndex(g.i);
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+// Builds three meshes (solid, cutout, liquid) for one chunk. Neighbours must be loaded.
+function buildChunkMeshes(world, ch) {
+  const P = CHUNK + 2;
+  const pad = new Uint8Array(P * (H + 2) * P);
+  const pi = (x, y, z) => ((y + 1) * P + (z + 1)) * P + (x + 1);
+  const ox = ch.cx * CHUNK, oz = ch.cz * CHUNK;
+  for (let y = -1; y <= H; y++) for (let z = -1; z <= CHUNK; z++) for (let x = -1; x <= CHUNK; x++) {
+    const inside = x >= 0 && x < CHUNK && z >= 0 && z < CHUNK && y >= 0 && y < H;
+    pad[pi(x, y, z)] = inside ? ch.data[cidx(x, y, z)] : world.get(ox + x, y, oz + z);
+  }
+  const at = (x, y, z) => pad[pi(x, y, z)];
+  const groups = [newGroup(), newGroup(), newGroup()];
+
+  for (let y = 0; y < H; y++) for (let z = 0; z < CHUNK; z++) for (let x = 0; x < CHUNK; x++) {
+    const id = at(x, y, z);
+    if (id === AIR) continue;
+    const bd = BLOCKS[id];
+    if (!bd) continue;
+    if (bd.cross) { // plants: two crossed quads, double sided
+      const g = groups[GROUP_CUT];
+      const X = x, Y = y, Z = z;
+      pushQuad(g, [[X + .15, Y, Z + .15], [X + .85, Y, Z + .85], [X + .85, Y + 1, Z + .85], [X + .15, Y + 1, Z + .15]],
+        [0, 1, 0], bd.tiles[0], [3, 3, 3, 3]);
+      pushQuad(g, [[X + .85, Y, Z + .15], [X + .15, Y, Z + .85], [X + .15, Y + 1, Z + .85], [X + .85, Y + 1, Z + .15]],
+        [0, 1, 0], bd.tiles[0], [3, 3, 3, 3]);
+      continue;
+    }
+    const translucent = !!(bd.transparent || bd.liquid);
+    const g = groups[groupOf(bd)];
+    for (const f of FACES) {
+      const nx = x + f.n[0], ny = y + f.n[1], nz = z + f.n[2];
+      const nid = at(nx, ny, nz);
+      if (translucent ? (nid === id || occludes(nid)) : occludes(nid)) continue;
+      const tile = f.k === 0 ? bd.tiles[0] : f.k === 2 ? bd.tiles[2] : bd.tiles[1];
+      const corners = [], ao = [];
+      for (const [su, sv] of CORNER_SIGNS) {
+        const sx = f.u[0] * su + f.v[0] * sv, sy = f.u[1] * su + f.v[1] * sv, sz = f.u[2] * su + f.v[2] * sv;
+        // corner position: block centre + half-face offset
+        corners.push([x + 0.5 + 0.5 * (f.n[0] + f.u[0] * su + f.v[0] * sv),
+                      y + 0.5 + 0.5 * (f.n[1] + f.u[1] * su + f.v[1] * sv),
+                      z + 0.5 + 0.5 * (f.n[2] + f.u[2] * su + f.v[2] * sv)]);
+        if (translucent) { ao.push(3); continue; }
+        const s1 = occludes(at(nx + f.u[0] * su, ny + f.u[1] * su, nz + f.u[2] * su)) ? 1 : 0;
+        const s2 = occludes(at(nx + f.v[0] * sv, ny + f.v[1] * sv, nz + f.v[2] * sv)) ? 1 : 0;
+        const cr = occludes(at(nx + sx, ny + sy, nz + sz)) ? 1 : 0;
+        ao.push(s1 && s2 ? 0 : 3 - (s1 + s2 + cr));
+      }
+      pushQuad(g, corners, f.n, tile, ao);
+    }
+  }
+  return groups.map(groupToGeometry);
+}
+
+// Replace the chunk's meshes with freshly built ones
+function applyChunkMeshes(scene, ch, geos) {
+  if (ch.meshes) for (const m of ch.meshes) { scene.remove(m); m.geometry.dispose(); }
+  ch.meshes = [];
+  const mats = [MAT_SOLID, MAT_CUT, MAT_LIQUID];
+  geos.forEach((geo, gi) => {
+    if (!geo.attributes.position || geo.attributes.position.count === 0) { geo.dispose(); return; }
+    const m = new THREE.Mesh(geo, mats[gi]);
+    m.position.set(ch.cx * CHUNK, 0, ch.cz * CHUNK);
+    m.matrixAutoUpdate = false;
+    m.updateMatrix();
+    m.renderOrder = gi === GROUP_LIQUID ? 2 : 0;
+    scene.add(m);
+    ch.meshes.push(m);
+  });
+}
+
+// ============================================================
+// Collision, movement and ray picking
+// ============================================================
+// Unloaded chunks (-1) count as solid so nothing falls through unloaded terrain.
+const collidable = id => id === -1 || (id !== AIR && !!BLOCKS[id] && !BLOCKS[id].liquid && !BLOCKS[id].cross);
+
+function boxHits(world, x0, y0, z0, x1, y1, z1) {
+  const ix0 = Math.floor(x0), iy0 = Math.floor(y0), iz0 = Math.floor(z0);
+  const ix1 = Math.floor(x1 - 1e-4), iy1 = Math.floor(y1 - 1e-4), iz1 = Math.floor(z1 - 1e-4);
+  for (let y = iy0; y <= iy1; y++) for (let z = iz0; z <= iz1; z++) for (let x = ix0; x <= ix1; x++) {
+    if (collidable(world.get(x, y, z))) return true;
+  }
+  return false;
+}
+// Box centred on (x, z) with feet at y
+const boxAt = (p, hw, hh) => boxHits(world, p.x - hw, p.y, p.z - hw, p.x + hw, p.y + hh, p.z + hw);
+
+// Moves an entity {pos: Vector3, vel: Vector3} by its velocity with axis-separated collision.
+// Returns contact flags. Sub-steps keep fast falls from tunnelling through floors.
+function moveEntity(e, dt, hw, hh, res = {}) {
+  res.onGround = false; res.hitX = res.hitY = res.hitZ = false;
+  for (const a of [0, 1, 2]) {
+    const d = e.vel.getComponent(a) * dt;
+    if (d === 0) continue;
+    const steps = Math.max(1, Math.ceil(Math.abs(d) / 0.2));
+    const s = d / steps;
+    for (let i = 0; i < steps; i++) {
+      const prev = e.pos.getComponent(a);
+      e.pos.setComponent(a, prev + s);
+      if (boxAt(e.pos, hw, hh)) {
+        // Binary search the contact point so we rest flush against the surface
+        let lo = prev, hi = prev + s;
+        for (let k = 0; k < 10; k++) {
+          const mid = (lo + hi) / 2;
+          e.pos.setComponent(a, mid);
+          if (boxAt(e.pos, hw, hh)) hi = mid; else lo = mid;
+        }
+        e.pos.setComponent(a, lo);
+        e.vel.setComponent(a, 0);
+        if (a === 1) { if (d < 0) res.onGround = true; res.hitY = true; }
+        else if (a === 0) res.hitX = true;
+        else res.hitZ = true;
+        break;
+      }
+    }
+  }
+  return res;
+}
+
+// Amanatides & Woo voxel traversal. Returns the first targetable block along the ray.
+// Liquids and air are passed through. Result: {x,y,z,id,n:[nx,ny,nz]} where n is the entry face normal.
+function raycastBlock(world, origin, dir, maxDist) {
+  let x = Math.floor(origin.x), y = Math.floor(origin.y), z = Math.floor(origin.z);
+  const sx = dir.x > 0 ? 1 : -1, sy = dir.y > 0 ? 1 : -1, sz = dir.z > 0 ? 1 : -1;
+  const dX = Math.abs(dir.x) > 1e-9 ? Math.abs(1 / dir.x) : Infinity;
+  const dY = Math.abs(dir.y) > 1e-9 ? Math.abs(1 / dir.y) : Infinity;
+  const dZ = Math.abs(dir.z) > 1e-9 ? Math.abs(1 / dir.z) : Infinity;
+  let tX = dir.x > 0 ? (x + 1 - origin.x) * dX : (origin.x - x) * dX;
+  let tY = dir.y > 0 ? (y + 1 - origin.y) * dY : (origin.y - y) * dY;
+  let tZ = dir.z > 0 ? (z + 1 - origin.z) * dZ : (origin.z - z) * dZ;
+  let nx = 0, ny = 0, nz = 0;
+  for (let i = 0; i < 256; i++) {
+    const id = world.get(x, y, z);
+    if (id === -1) return null;
+    if (id !== AIR && BLOCKS[id] && !BLOCKS[id].liquid) return { x, y, z, id, n: [nx, ny, nz] };
+    if (tX < tY && tX < tZ) {
+      if (tX > maxDist) break;
+      x += sx; nx = -sx; ny = 0; nz = 0; tX += dX;
+    } else if (tY < tZ) {
+      if (tY > maxDist) break;
+      y += sy; nx = 0; ny = -sy; nz = 0; tY += dY;
+    } else {
+      if (tZ > maxDist) break;
+      z += sz; nx = 0; ny = 0; nz = -sz; tZ += dZ;
+    }
+  }
+  return null;
+}
+
+// ============================================================
+// Settings
+// ============================================================
+const DEFAULT_SETTINGS = { render: 6, sens: 1, fov: 75, vol: 0.6 };
+function loadSettings() {
+  try { return Object.assign({}, DEFAULT_SETTINGS, JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null')); }
+  catch (e) { return { ...DEFAULT_SETTINGS }; }
+}
+function saveSettings() {
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* storage blocked */ }
+}
+const settings = loadSettings();
+
+// ============================================================
+// Renderer, scene, sky
+// ============================================================
+const canvasEl = document.getElementById('game');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: true });
+} catch (e) {
+  document.getElementById('unsupported').style.display = 'flex';
+  throw e;
+}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(settings.fov, window.innerWidth / window.innerHeight, 0.05, 1200);
+camera.rotation.order = 'YXZ';
+scene.fog = new THREE.Fog(0x9fd3ff, 60, 120);
+
+const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x4d3d2c, 0.7);
+const sunLight = new THREE.DirectionalLight(0xffffff, 0.8);
+scene.add(hemi, sunLight);
+
+// Stars
+const starGeo = new THREE.BufferGeometry();
+{
+  const pos = new Float32Array(900 * 3);
+  const rnd = rng(4242);
+  for (let i = 0; i < 900; i++) {
+    const th = rnd() * Math.PI * 2, ph = Math.acos(2 * rnd() - 1) * 0.9;
+    const R = 500;
+    pos[i * 3] = Math.sin(ph) * Math.cos(th) * R;
+    pos[i * 3 + 1] = Math.cos(ph) * R;
+    pos[i * 3 + 2] = Math.sin(ph) * Math.sin(th) * R;
+  }
+  starGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+}
+const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false });
+const stars = new THREE.Points(starGeo, starMat);
+scene.add(stars);
+
+// Sun and moon as billboards in the sky
+const sunMesh = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshBasicMaterial({ color: 0xfff1b0, fog: false, transparent: true, depthWrite: false }));
+const moonMesh = new THREE.Mesh(new THREE.PlaneGeometry(36, 36), new THREE.MeshBasicMaterial({ color: 0xdfe8ff, fog: false, transparent: true, depthWrite: false }));
+scene.add(sunMesh, moonMesh);
+
+// Soft clouds: a tiling noise texture drifting above the world
+const cloudCanvas = document.createElement('canvas');
+cloudCanvas.width = cloudCanvas.height = 256;
+{
+  const g = cloudCanvas.getContext('2d');
+  const rnd = rng(99);
+  for (let i = 0; i < 46; i++) {
+    const x = rnd() * 256, y = rnd() * 256, rx = 14 + rnd() * 26, ry = 8 + rnd() * 12;
+    for (const dx of [-256, 0, 256]) for (const dy of [-256, 0, 256]) {
+      g.fillStyle = `rgba(255,255,255,${0.35 + rnd() * 0.3})`;
+      g.beginPath(); g.ellipse(x + dx, y + dy, rx, ry, 0, 0, Math.PI * 2); g.fill();
+    }
+  }
+}
+const cloudTex = new THREE.CanvasTexture(cloudCanvas);
+cloudTex.wrapS = cloudTex.wrapT = THREE.RepeatWrapping;
+cloudTex.magFilter = THREE.NearestFilter;
+cloudTex.repeat.set(10, 10);
+const clouds = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400),
+  new THREE.MeshBasicMaterial({ map: cloudTex, transparent: true, opacity: 0.9, depthWrite: false, color: 0xffffff }));
+clouds.rotation.x = -Math.PI / 2;
+clouds.position.y = 118;
+scene.add(clouds);
+
+// Average colour of each atlas tile, used for break particles
+const tileAvg = new Map();
+function avgTileColor(t) {
+  if (tileAvg.has(t)) return tileAvg.get(t);
+  const d = atlasCtx.getImageData((t % ATLAS_COLS) * TILE_PX, Math.floor(t / ATLAS_COLS) * TILE_PX, TILE_PX, TILE_PX).data;
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+  const c = n ? new THREE.Color(r / n / 255, g / n / 255, b / n / 255) : new THREE.Color(0.5, 0.5, 0.5);
+  tileAvg.set(t, c);
+  return c;
+}
+
+// ============================================================
+// Particles (instanced cubes)
+// ============================================================
+const PMAX = 500;
+const particleMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.11, 0.11, 0.11), new THREE.MeshLambertMaterial(), PMAX);
+particleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+particleMesh.frustumCulled = false;
+particleMesh.count = 0;
+scene.add(particleMesh);
+const particles = [];
+const pDummy = new THREE.Object3D();
+function spawnBurst(x, y, z, tile, n = 14) {
+  const col = avgTileColor(tile);
+  for (let i = 0; i < n && particles.length < PMAX; i++) {
+    particles.push({
+      x: x + (Math.random() - 0.5) * 0.8, y: y + (Math.random() - 0.5) * 0.8, z: z + (Math.random() - 0.5) * 0.8,
+      vx: (Math.random() - 0.5) * 3, vy: 1.5 + Math.random() * 3, vz: (Math.random() - 0.5) * 3,
+      life: 0.5 + Math.random() * 0.6, max: 1, col
+    });
+    particles[particles.length - 1].max = particles[particles.length - 1].life;
+  }
+}
+function updateParticles(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life -= dt;
+    if (p.life <= 0) { particles[i] = particles[particles.length - 1]; particles.pop(); continue; }
+    p.vy -= 22 * dt;
+    p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+    p.vx *= Math.exp(-3 * dt); p.vz *= Math.exp(-3 * dt);
+  }
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    const s = 0.5 + 0.5 * Math.min(1, p.life / p.max);
+    pDummy.position.set(p.x, p.y, p.z);
+    pDummy.scale.setScalar(s);
+    pDummy.updateMatrix();
+    particleMesh.setMatrixAt(i, pDummy.matrix);
+    particleMesh.setColorAt(i, p.col);
+  }
+  particleMesh.count = particles.length;
+  particleMesh.instanceMatrix.needsUpdate = true;
+  if (particleMesh.instanceColor) particleMesh.instanceColor.needsUpdate = true;
+}
+
+// ============================================================
+// Break-crack overlay (10 stages)
+// ============================================================
+const crackMats = [];
+for (let s = 0; s < 10; s++) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 16;
+  const g = c.getContext('2d');
+  const rnd = rng(500 + s);
+  for (let i = 0; i < 6 + s * 9; i++) {
+    g.fillStyle = `rgba(0,0,0,${0.45 + rnd() * 0.4})`;
+    g.fillRect(rnd() * 16 | 0, rnd() * 16 | 0, 1 + (rnd() * 2 | 0), 1);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter;
+  crackMats.push(new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+}
+const crackMesh = new THREE.Mesh(new THREE.BoxGeometry(1.004, 1.004, 1.004), crackMats[0]);
+crackMesh.visible = false;
+scene.add(crackMesh);
+
+// ============================================================
+// Dropped items (physical entities that bob, spin, magnet to the player)
+// ============================================================
+const MAT_DROP = new THREE.MeshLambertMaterial({ map: atlasTex, alphaTest: 0.5 });
+const dropGeoCache = new Map();
+// Remap a box's per-face UVs onto one atlas tile per face (faces: +x,-x,+y,-y,+z,-z)
+function remapBoxUV(geo, tileForFace) {
+  const uv = geo.attributes.uv;
+  for (let f = 0; f < 6; f++) {
+    const [u0, v0, u1, v1] = tileUV(tileForFace(f));
+    for (let k = 0; k < 4; k++) {
+      const i = f * 4 + k;
+      uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0));
+    }
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+function dropGeometry(id) {
+  if (dropGeoCache.has(id)) return dropGeoCache.get(id);
+  let geo;
+  if (BLOCKS[id]) {
+    const tl = BLOCKS[id].tiles;
+    geo = remapBoxUV(new THREE.BoxGeometry(0.28, 0.28, 0.28), f => f === 2 ? tl[0] : f === 3 ? tl[2] : tl[1]);
+  } else {
+    const tile = ITEMS[id] ? ITEMS[id].tile : 0;
+    geo = remapBoxUV(new THREE.BoxGeometry(0.34, 0.34, 0.05), () => tile);
+  }
+  dropGeoCache.set(id, geo);
+  return geo;
+}
+
+const drops = [];
+const DROP_HW = 0.125, DROP_HH = 0.25;
+function spawnDrop(x, y, z, id, count = 1, speed = 1) {
+  const mesh = new THREE.Mesh(dropGeometry(id), MAT_DROP);
+  scene.add(mesh);
+  const d = {
+    id, count, mesh, age: 0, spin: Math.random() * 6,
+    pos: new THREE.Vector3(x, y, z),
+    vel: new THREE.Vector3((Math.random() - 0.5) * 2.2 * speed, 2.8 + Math.random() * 1.2, (Math.random() - 0.5) * 2.2 * speed),
+    res: {}
+  };
+  drops.push(d);
+  return d;
+}
+function removeDrop(i) {
+  const d = drops[i];
+  scene.remove(d.mesh);
+  drops[i] = drops[drops.length - 1];
+  drops.pop();
+}
+
+// ============================================================
+// Audio (WebAudio synthesis, no asset files)
+// ============================================================
+let actx = null, masterGain = null, noiseBuf = null;
+function ensureAudio() {
+  if (!actx) {
+    try {
+      actx = new (window.AudioContext || window.webkitAudioContext)();
+      masterGain = actx.createGain();
+      masterGain.gain.value = settings.vol;
+      masterGain.connect(actx.destination);
+      noiseBuf = actx.createBuffer(1, actx.sampleRate * 0.5, actx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    } catch (e) { actx = null; }
+  }
+  if (actx && actx.state === 'suspended') actx.resume();
+}
+function tone(freq, dur, type = 'sine', vol = 0.2, slideTo = null, delay = 0) {
+  if (!actx) return;
+  const t0 = actx.currentTime + delay;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t0);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+  g.gain.setValueAtTime(vol, t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(g).connect(masterGain);
+  o.start(t0); o.stop(t0 + dur + 0.02);
+}
+function noiseBurst(dur, vol, freq) {
+  if (!actx) return;
+  const src = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+  src.buffer = noiseBuf;
+  f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 1.2;
+  g.gain.setValueAtTime(vol, actx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + dur);
+  src.connect(f).connect(g).connect(masterGain);
+  src.start(); src.stop(actx.currentTime + dur + 0.02);
+}
+const SFX = {
+  place() { tone(330, 0.08, 'triangle', 0.25, 220); noiseBurst(0.04, 0.2, 1400); },
+  break(id) {
+    const base = BLOCKS[id] && BLOCKS[id].hard > 1.5 ? 500 : 800;
+    noiseBurst(0.2, 0.5, base);
+  },
+  pickup() { tone(660, 0.07, 'sine', 0.18, 990); tone(990, 0.09, 'sine', 0.16, 1320, 0.05); },
+  hurt() { tone(190, 0.28, 'sawtooth', 0.2, 80); noiseBurst(0.15, 0.25, 600); },
+  step() { noiseBurst(0.05, 0.08, 700); },
+  click() { tone(900, 0.03, 'square', 0.06); },
+  death() { tone(300, 0.9, 'sawtooth', 0.2, 60); }
+};
+
+// ============================================================
+// Inventory model, crafting and UI
+// ============================================================
+const INV_SIZE = 36, HOTBAR_SIZE = 9;
+const inv = new Array(INV_SIZE).fill(null);   // stacks: {id, n} or null
+const craftGrid = new Array(9).fill(null);
+let cursorStack = null;                       // stack held by the mouse
+let selected = 0;                             // hotbar index 0..8
+let invDirty = true;
+
+// Put a stack into [from, to) of dst, merging first. Returns leftover stack or null.
+function mergeInto(dst, from, to, stack) {
+  const max = maxStack(stack.id);
+  for (let i = from; i < to && stack.n > 0; i++) {
+    const s = dst[i];
+    if (s && s.id === stack.id && s.n < max) {
+      const t = Math.min(max - s.n, stack.n); s.n += t; stack.n -= t;
+    }
+  }
+  for (let i = from; i < to && stack.n > 0; i++) {
+    if (!dst[i]) { const t = Math.min(max, stack.n); dst[i] = { id: stack.id, n: t }; stack.n -= t; }
+  }
+  return stack.n > 0 ? stack : null;
+}
+function addItem(id, n) {
+  const left = mergeInto(inv, 0, INV_SIZE, { id, n });
+  invDirty = true;
+  return left ? left.n : 0;
+}
+function canAdd(id, n) {
+  const max = maxStack(id);
+  let space = 0;
+  for (const s of inv) space += s ? (s.id === id ? max - s.n : 0) : max;
+  return space >= n;
+}
+function hotbarStack() { return inv[selected]; }
+
+// Shapeless recipe matching against the 3x3 grid. The grid must hold exactly k times
+// the ingredients (k >= 1), so 2 logs make 8 planks in one craft.
+function matchRecipe() {
+  const counts = new Map();
+  for (const s of craftGrid) if (s) counts.set(s.id, (counts.get(s.id) || 0) + s.n);
+  for (const r of RECIPES) {
+    const ids = Object.keys(r.ing).map(Number);
+    if (ids.length !== counts.size) continue;
+    const k = counts.get(ids[0]) / r.ing[ids[0]];
+    if (!Number.isInteger(k) || k < 1) continue;
+    if (ids.every(id => counts.get(id) === k * r.ing[id])) {
+      return { need: r.ing, k, out: [r.out[0], r.out[1] * k] };
+    }
+  }
+  return null;
+}
+function craftOnce(m) {
+  for (const [idStr, need] of Object.entries(m.need)) {
+    let left = need * m.k;
+    const id = Number(idStr);
+    for (let i = 0; i < 9 && left > 0; i++) {
+      const s = craftGrid[i];
+      if (s && s.id === id) {
+        const t = Math.min(s.n, left); s.n -= t; left -= t;
+        if (s.n <= 0) craftGrid[i] = null;
+      }
+    }
+  }
+  return { id: m.out[0], n: m.out[1] };
+}
+function returnCraftGrid() {
+  for (let i = 0; i < 9; i++) {
+    const s = craftGrid[i];
+    if (!s) continue;
+    craftGrid[i] = null;
+    const left = mergeInto(inv, 0, INV_SIZE, s);
+    if (left) spawnDrop(player.pos.x, player.pos.y + 1, player.pos.z, left.id, left.n);
+  }
+  if (cursorStack) {
+    const left = mergeInto(inv, 0, INV_SIZE, cursorStack);
+    if (left) spawnDrop(player.pos.x, player.pos.y + 1, player.pos.z, left.id, left.n);
+    cursorStack = null;
+  }
+  invDirty = true;
+}
+
+// Click on a slot. container: 'inv' (36 slots) or 'craft' (9 slots)
+function slotClick(container, idx, button, shift) {
+  const arr = container === 'inv' ? inv : craftGrid;
+  const s = arr[idx];
+  invDirty = true;
+  if (shift) {
+    if (!s) return;
+    arr[idx] = null;
+    let left;
+    if (container === 'inv') {
+      left = idx < HOTBAR_SIZE ? mergeInto(inv, HOTBAR_SIZE, INV_SIZE, s) : mergeInto(inv, 0, HOTBAR_SIZE, s);
+    } else {
+      left = mergeInto(inv, 0, INV_SIZE, s);
+    }
+    arr[idx] = left;
+    return;
+  }
+  const cur = cursorStack;
+  if (!cur) {
+    if (!s) return;
+    if (button === 2) {
+      const take = Math.ceil(s.n / 2);
+      cursorStack = { id: s.id, n: take };
+      s.n -= take;
+      if (s.n <= 0) arr[idx] = null;
+    } else {
+      cursorStack = s;
+      arr[idx] = null;
+    }
+    return;
+  }
+  if (!s) {
+    if (button === 2) {
+      arr[idx] = { id: cur.id, n: 1 };
+      cur.n--;
+    } else {
+      arr[idx] = cur;
+      cursorStack = null;
+      return;
+    }
+    if (cur.n <= 0) cursorStack = null;
+    return;
+  }
+  if (s.id === cur.id) {
+    const max = maxStack(cur.id);
+    if (button === 2) {
+      if (s.n < max) { s.n++; cur.n--; }
+    } else {
+      const t = Math.min(max - s.n, cur.n); s.n += t; cur.n -= t;
+    }
+    if (cur.n <= 0) cursorStack = null;
+    return;
+  }
+  if (button === 2) return;
+  arr[idx] = cur;
+  cursorStack = s;
+}
+
+// Output slot: one craft per click, shift-click crafts as much as fits
+function clickCraftOutput(shift) {
+  const r = matchRecipe();
+  if (!r) return;
+  if (shift) {
+    for (let guard = 0; guard < 64; guard++) {
+      const rr = matchRecipe();
+      if (!rr) break;
+      const out = craftOnce(rr);
+      if (mergeInto(inv, 0, INV_SIZE, out)) { // no room: put the output back into the grid is not possible, so drop it
+        spawnDrop(player.pos.x, player.pos.y + 1, player.pos.z, out.id, out.n);
+        break;
+      }
+    }
+    invDirty = true;
+    return;
+  }
+  const out = craftOnce(r);
+  if (!cursorStack) cursorStack = out;
+  else if (cursorStack.id === out.id && cursorStack.n + out.n <= maxStack(out.id)) cursorStack.n += out.n;
+  else { const left = mergeInto(inv, 0, INV_SIZE, out); if (left) spawnDrop(player.pos.x, player.pos.y + 1, player.pos.z, left.id, left.n); }
+  invDirty = true;
+}
+
+// ---------- DOM rendering ----------
+const invMainEl = document.getElementById('invMain');
+const craftGridEl = document.getElementById('craftGrid');
+const craftOutEl = document.getElementById('craftOut');
+const hotbarEl = document.getElementById('hotbar');
+const cursorEl = document.getElementById('cursorItem');
+const tipEl = document.getElementById('tip');
+
+function makeSlot(stack, cls) {
+  const el = document.createElement('div');
+  el.className = 'slot' + (cls ? ' ' + cls : '');
+  if (stack) {
+    el.appendChild(iconImg(stack.id));
+    if (stack.n > 1) {
+      const c = document.createElement('div');
+      c.className = 'count';
+      c.textContent = stack.n;
+      el.appendChild(c);
+    }
+  }
+  return el;
+}
+function bindSlot(el, container, idx) {
+  el.addEventListener('mousedown', e => {
+    e.preventDefault();
+    if (e.button !== 0 && e.button !== 2) return;
+    slotClick(container, idx, e.button, e.shiftKey);
+    invDirty = true;
+    audioClick();
+  });
+  el.addEventListener('contextmenu', e => e.preventDefault());
+  el.addEventListener('mouseenter', () => showTip(container, idx));
+  el.addEventListener('mouseleave', () => tipEl.style.display = 'none');
+}
+function audioClick() { SFX.click(); }
+function showTip(container, idx) {
+  const s = container === 'inv' ? inv[idx] : craftGrid[idx];
+  if (!s) return;
+  tipEl.textContent = itemName(s.id) + (s.n > 1 ? ' ×' + s.n : '');
+  tipEl.style.display = 'block';
+}
+function renderInventory() {
+  invMainEl.innerHTML = '';
+  // Main storage rows first, then the hotbar row at the bottom
+  const order = [];
+  for (let i = HOTBAR_SIZE; i < INV_SIZE; i++) order.push(i);
+  for (let i = 0; i < HOTBAR_SIZE; i++) order.push(i);
+  for (const i of order) {
+    const el = makeSlot(inv[i], i === selected ? 'hot-sel' : '');
+    bindSlot(el, 'inv', i);
+    invMainEl.appendChild(el);
+  }
+  craftGridEl.innerHTML = '';
+  for (let i = 0; i < 9; i++) {
+    const el = makeSlot(craftGrid[i]);
+    bindSlot(el, 'craft', i);
+    craftGridEl.appendChild(el);
+  }
+  const r = matchRecipe();
+  craftOutEl.innerHTML = '';
+  if (r) {
+    craftOutEl.appendChild(iconImg(r.out[0]));
+    if (r.out[1] > 1) {
+      const c = document.createElement('div'); c.className = 'count'; c.textContent = r.out[1]; craftOutEl.appendChild(c);
+    }
+  }
+  renderCursor();
+}
+craftOutEl.addEventListener('mousedown', e => {
+  e.preventDefault();
+  if (e.button === 0 || e.button === 2) clickCraftOutput(e.shiftKey);
+  audioClick();
+});
+craftOutEl.addEventListener('contextmenu', e => e.preventDefault());
+function renderCursor() {
+  cursorEl.innerHTML = '';
+  if (!cursorStack) { cursorEl.style.display = 'none'; return; }
+  cursorEl.style.display = 'block';
+  cursorEl.appendChild(iconImg(cursorStack.id));
+  if (cursorStack.n > 1) {
+    const c = document.createElement('div'); c.className = 'count'; c.textContent = cursorStack.n; cursorEl.appendChild(c);
+  }
+}
+function renderHotbar() {
+  hotbarEl.innerHTML = '';
+  for (let i = 0; i < HOTBAR_SIZE; i++) {
+    const s = inv[i];
+    const el = document.createElement('div');
+    el.className = 'hslot' + (i === selected ? ' sel' : '');
+    if (s) {
+      el.appendChild(iconImg(s.id));
+      if (s.n > 1) {
+        const c = document.createElement('div'); c.className = 'count'; c.textContent = s.n;
+        c.style.cssText = 'position:absolute;right:3px;bottom:1px;font-size:13px;font-weight:700;text-shadow:1px 1px 0 #000';
+        el.appendChild(c);
+      }
+    }
+    hotbarEl.appendChild(el);
+  }
+}
+document.addEventListener('mousemove', e => {
+  cursorEl.style.left = e.clientX + 'px';
+  cursorEl.style.top = e.clientY + 'px';
+  tipEl.style.left = (e.clientX + 16) + 'px';
+  tipEl.style.top = (e.clientY + 14) + 'px';
+});
+function refreshInventoryUI() {
+  if (!invDirty) return;
+  invDirty = false;
+  renderHotbar();
+  if (inventoryOpen) renderInventory();
+}
+
+// ============================================================
+// Player state
+// ============================================================
+const PHW = 0.3, PH = 1.8, EYE = 1.62, EYE_SNEAK = 1.36;
+const player = {
+  pos: new THREE.Vector3(0, 60, 0),
+  vel: new THREE.Vector3(),
+  yaw: 0, pitch: 0,
+  onGround: false, fly: false, inWater: false,
+  hp: 20, breath: 10, invuln: 0, hurt: 0, sinceHurt: 0, regen: 0, drown: 0, lava: 0,
+  fallStart: null, dead: false, lastSpace: -10, stepDist: 0, swing: 0
+};
+let world = null;
+let spawnPoint = new THREE.Vector3(0, 60, 0);
+const keys = {};
+const mouse = { left: false, right: false, rightPressed: false };
+let inventoryOpen = false;
+let uiMode = 'title';   // 'title' | 'play' | 'inv' | 'pause' | 'dead'
+let gameTime = 0;       // seconds of play time; drives the day/night cycle
+const DAY_LENGTH = 720; // seconds per full day
+
+// ============================================================
+// Chunk streaming (generation + meshing spread over frames)
+// ============================================================
+const spiral = [];
+for (let dz = -11; dz <= 11; dz++) for (let dx = -11; dx <= 11; dx++) spiral.push([dx, dz, dx * dx + dz * dz]);
+spiral.sort((a, b) => a[2] - b[2]);
+
+function unloadChunk(ch) {
+  if (ch.meshes) for (const m of ch.meshes) { scene.remove(m); m.geometry.dispose(); }
+  world.chunks.delete(World.key(ch.cx, ch.cz));
+}
+// deadline: performance.now() budget. R: radius to fill (meshing), generation covers R+1.
+function streamChunks(deadline, R = settings.render) {
+  const pcx = Math.floor(player.pos.x / CHUNK), pcz = Math.floor(player.pos.z / CHUNK);
+  const genR2 = (R + 1) * (R + 1) + 1, meshR2 = R * R + R;
+  let gen = 0;
+  for (const [dx, dz, d2] of spiral) {
+    if (d2 > genR2) break;
+    const cx = pcx + dx, cz = pcz + dz, k = World.key(cx, cz);
+    if (world.chunks.has(k)) continue;
+    if (gen > 0 && performance.now() > deadline) break;
+    const ch = { cx, cz, data: world.generateChunk(cx, cz), dirty: true, meshes: null };
+    world.chunks.set(k, ch);
+    world.markDirty(cx + 1, cz); world.markDirty(cx - 1, cz);
+    world.markDirty(cx, cz + 1); world.markDirty(cx, cz - 1);
+    gen++;
+  }
+  let meshed = 0;
+  for (const [dx, dz, d2] of spiral) {
+    if (d2 > meshR2) break;
+    const ch = world.chunks.get(World.key(pcx + dx, pcz + dz));
+    if (!ch || !ch.dirty) continue;
+    let ready = true;
+    for (let oz = -1; oz <= 1 && ready; oz++) for (let ox = -1; ox <= 1 && ready; ox++) {
+      if (!world.chunks.has(World.key(ch.cx + ox, ch.cz + oz))) ready = false;
+    }
+    if (!ready) continue;
+    if (meshed > 0 && performance.now() > deadline) break;
+    applyChunkMeshes(scene, ch, buildChunkMeshes(world, ch));
+    ch.dirty = false;
+    meshed++;
+  }
+  // Unload far chunks; their edits stay in world.edits
+  for (const ch of [...world.chunks.values()]) {
+    const dx = ch.cx - pcx, dz = ch.cz - pcz;
+    if (dx * dx + dz * dz > (R + 3) * (R + 3)) unloadChunk(ch);
+  }
+  return { gen, meshed };
+}
+// Full synchronous load of the area around the spawn point, so the player never starts in the void
+function preloadAround() {
+  for (let i = 0; i < 3; i++) streamChunks(Infinity, 2);
+}
+
+// ============================================================
+// Player physics and survival
+// ============================================================
+const approach = (v, target, step) => v < target ? Math.min(v + step, target) : Math.max(v - step, target);
+
+function damagePlayer(amount) {
+  if (player.dead || player.invuln > 0 || amount <= 0) return;
+  player.hp = Math.max(0, player.hp - amount);
+  player.invuln = 0.5;
+  player.hurt = 0.4;
+  player.sinceHurt = 0;
+  player.regen = 0;
+  SFX.hurt();
+  const dmg = document.getElementById('damage');
+  dmg.style.opacity = '1';
+  setTimeout(() => dmg.style.opacity = '0', 180);
+  if (player.hp <= 0) killPlayer();
+}
+function killPlayer() {
+  player.dead = true;
+  SFX.death();
+  for (let i = 0; i < INV_SIZE; i++) {
+    const s = inv[i];
+    if (!s) continue;
+    spawnDrop(player.pos.x, player.pos.y + 1, player.pos.z, s.id, s.n, 1.4);
+    inv[i] = null;
+  }
+  if (cursorStack) { spawnDrop(player.pos.x, player.pos.y + 1, player.pos.z, cursorStack.id, cursorStack.n, 1.4); cursorStack = null; }
+  for (let i = 0; i < 9; i++) craftGrid[i] = null;
+  invDirty = true;
+  setUiMode('dead');
+  document.getElementById('death').classList.add('open');
+  document.exitPointerLock && document.exitPointerLock();
+}
+function respawn() {
+  Object.assign(player, { hp: 20, breath: 10, invuln: 0.5, hurt: 0, drown: 0, lava: 0, fallStart: null, dead: false, fly: false });
+  player.pos.copy(spawnPoint);
+  player.vel.set(0, 0, 0);
+  document.getElementById('death').classList.remove('open');
+  setUiMode('play');
+  requestLock();
+}
+
+function updatePlayer(dt) {
+  const p = player;
+  if (p.dead) return;
+  p.invuln = Math.max(0, p.invuln - dt);
+  p.hurt = Math.max(0, p.hurt - dt);
+  p.sinceHurt += dt;
+  p.swing = Math.max(0, p.swing - dt * 4);
+
+  // Input → wish direction (camera-relative, flat)
+  const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+  const rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
+  let mx = 0, mz = 0;
+  if (keys.KeyW) mz += 1;
+  if (keys.KeyS) mz -= 1;
+  if (keys.KeyD) mx += 1;
+  if (keys.KeyA) mx -= 1;
+  const moving = mx !== 0 || mz !== 0;
+  let wx = fx * mz + rx * mx, wz = fz * mz + rz * mx;
+  const wl = Math.hypot(wx, wz);
+  if (wl > 0) { wx /= wl; wz /= wl; }
+  const sneak = !!(keys.ShiftLeft || keys.ShiftRight);
+  const sprint = !!(keys.ControlLeft || keys.ControlRight) && !sneak && mz > 0;
+
+  // Environment at body and head
+  const bx = Math.floor(p.pos.x), bz = Math.floor(p.pos.z);
+  const bodyId = world.get(bx, Math.floor(p.pos.y + 0.9), bz);
+  const headId = world.get(bx, Math.floor(p.pos.y + 1.5), bz);
+  p.inWater = bodyId === WATER;
+  const inLava = bodyId === LAVA;
+
+  let speed = p.fly ? (sprint ? 18 : 10) : sneak ? 1.4 : sprint ? 5.8 : 4.4;
+  if (p.inWater && !p.fly) speed *= 0.55;
+  if (inLava && !p.fly) speed *= 0.4;
+  const accel = p.onGround ? 40 : 12;
+  p.vel.x = approach(p.vel.x, wx * speed * (wl > 0 ? 1 : 0), accel * dt);
+  p.vel.z = approach(p.vel.z, wz * speed * (wl > 0 ? 1 : 0), accel * dt);
+
+  // Vertical
+  const space = !!keys.Space;
+  if (p.fly) {
+    const vy = (space ? 1 : 0) - (sneak ? 1 : 0);
+    p.vel.y = approach(p.vel.y, vy * speed, 60 * dt);
+    p.fallStart = null;
+  } else if (p.inWater) {
+    p.vel.y = Math.max(p.vel.y - 6 * dt, -2.2);
+    if (space) p.vel.y = Math.min(3.2, p.vel.y + 14 * dt + 0.5);
+    p.fallStart = null;
+  } else {
+    p.vel.y = Math.max(p.vel.y - 32 * dt, -55);
+    if (space && p.onGround) { p.vel.y = 9.4; p.onGround = false; }
+  }
+
+  // Sneaking stops at ledges: refuse a horizontal step that would leave the player unsupported
+  if (sneak && p.onGround && !p.fly) {
+    const sup = (x, z) => boxHits(world, x - PHW, p.pos.y - 0.6, z - PHW, x + PHW, p.pos.y - 0.05, z + PHW);
+    if (Math.abs(p.vel.x) > 0 && !sup(p.pos.x + p.vel.x * dt, p.pos.z)) p.vel.x = 0;
+    if (Math.abs(p.vel.z) > 0 && !sup(p.pos.x, p.pos.z + p.vel.z * dt)) p.vel.z = 0;
+  }
+
+  const wasGround = p.onGround;
+  const res = moveEntity(p, dt, PHW, PH);
+  p.onGround = res.onGround;
+
+  // Fall damage: track the highest point since leaving the ground
+  if (!p.onGround && !p.fly && !p.inWater) {
+    p.fallStart = p.fallStart === null ? p.pos.y : Math.max(p.fallStart, p.pos.y);
+  } else if (p.onGround && p.fallStart !== null) {
+    const dist = p.fallStart - p.pos.y;
+    if (dist > 3.5) damagePlayer(Math.floor(dist - 3));
+    p.fallStart = null;
+  } else if (p.fly || p.inWater) {
+    p.fallStart = null;
+  }
+  if (!wasGround && p.onGround && moving) SFX.step();
+
+  // Footsteps
+  if (p.onGround && moving) {
+    p.stepDist += Math.hypot(p.vel.x, p.vel.z) * dt;
+    if (p.stepDist > (sprint ? 2.6 : 2.0)) { p.stepDist = 0; SFX.step(); }
+  }
+
+  // Breath and drowning
+  if (headId === WATER && !p.fly) {
+    p.breath = Math.max(0, p.breath - dt);
+    if (p.breath <= 0) { p.drown += dt; if (p.drown >= 1) { p.drown = 0; damagePlayer(2); } }
+  } else {
+    p.breath = Math.min(10, p.breath + dt * 6);
+    p.drown = 0;
+  }
+
+  // Lava contact
+  if (inLava && !p.fly) {
+    p.lava += dt;
+    if (p.lava >= 0.5) { p.lava = 0; damagePlayer(3); }
+  } else p.lava = 0;
+
+  // Natural regeneration after 4 s without damage
+  if (p.sinceHurt > 4 && p.hp < 20) {
+    p.regen += dt;
+    if (p.regen >= 0.5) { p.regen = 0; p.hp = Math.min(20, p.hp + 1); }
+  }
+
+  // Fell into the void: respawn-safe fallback
+  if (p.pos.y < -20) damagePlayer(20);
+}
+
+// Drops fall, bob, and get magnetised toward the player when close
+function updateDrops(dt) {
+  const cx = player.pos.x, cy = player.pos.y + 0.9, cz = player.pos.z;
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i];
+    d.age += dt;
+    if (d.age > 300) { removeDrop(i); continue; }
+    const dx = cx - d.pos.x, dy = cy - d.pos.y, dz = cz - d.pos.z;
+    const dist = Math.hypot(dx, dy, dz);
+    if (d.age > 0.6 && dist < 3.2 && !player.dead) {
+      const pull = Math.min(1, (3.2 - dist) / 1.6) * 30 * dt;
+      d.vel.x += dx / dist * pull; d.vel.y += dy / dist * pull; d.vel.z += dz / dist * pull;
+      d.vel.multiplyScalar(Math.exp(-2 * dt));
+    } else {
+      d.vel.y -= 26 * dt;
+    }
+    d.vel.y = Math.max(d.vel.y, -30);
+    moveEntity(d, dt, DROP_HW, DROP_HH, d.res);
+    if (d.res.onGround) {
+      const k = Math.exp(-10 * dt);
+      d.vel.x *= k; d.vel.z *= k;
+    }
+    d.spin += dt * 1.8;
+    d.mesh.position.set(d.pos.x, d.pos.y + 0.18 + Math.sin(d.age * 3) * 0.05, d.pos.z);
+    d.mesh.rotation.y = d.spin;
+    if (d.age > 0.6 && dist < 1.2 && !player.dead && canAdd(d.id, d.count)) {
+      addItem(d.id, d.count);
+      SFX.pickup();
+      removeDrop(i);
+    }
+  }
+}
+
+// ============================================================
+// Mining and placing
+// ============================================================
+const mine = { x: 0, y: 0, z: 0, active: false, progress: 0, id: -1 };
+function resetMining() {
+  mine.active = false; mine.progress = 0;
+  crackMesh.visible = false;
+  document.querySelector('#crackBar > div').style.width = '0%';
+  document.getElementById('crackBar').style.opacity = '0';
+}
+
+// Time to break a block given the held tool. Returns {time, harvest}.
+function breakInfo(id) {
+  const bd = BLOCKS[id];
+  const held = ITEMS[inv[selected] ? inv[selected].id : -1];
+  const matches = !!held && !!held.tool && held.tool === bd.tool;
+  const harvest = !bd.tier ? true : (matches && held.tier >= bd.tier);
+  const speed = matches ? held.speed : 1;
+  return { time: bd.hard * (harvest ? 1.5 : 5) / speed, harvest };
+}
+
+function breakBlock(t, harvest) {
+  const bd = BLOCKS[t.id];
+  world.set(t.x, t.y, t.z, AIR);
+  let drop = null;
+  if (harvest) {
+    if (t.id === LEAVES) drop = Math.random() < 0.08 ? STICK : null;
+    else drop = bd.drop !== undefined ? bd.drop : t.id;
+  }
+  if (drop) spawnDrop(t.x + 0.5, t.y + 0.5, t.z + 0.5, drop, 1);
+  spawnBurst(t.x + 0.5, t.y + 0.5, t.z + 0.5, bd.tiles[1], 14);
+  SFX.break(t.id);
+  player.swing = 1;
+}
+
+function updateMining(dt, target) {
+  const wantMine = mouse.left && uiMode === 'play' && target && BLOCKS[target.id] && BLOCKS[target.id].hard >= 0;
+  if (!wantMine) { resetMining(); return; }
+  if (!mine.active || mine.x !== target.x || mine.y !== target.y || mine.z !== target.z || mine.id !== target.id) {
+    mine.active = true; mine.x = target.x; mine.y = target.y; mine.z = target.z; mine.id = target.id; mine.progress = 0;
+  }
+  const info = breakInfo(target.id);
+  mine.progress += info.time > 0 ? dt / info.time : 1;
+  player.swing = Math.max(player.swing, 0.6);
+  // Crack overlay and the progress bar
+  const stage = Math.min(9, Math.floor(mine.progress * 10));
+  crackMesh.material = crackMats[stage];
+  crackMesh.position.set(target.x + 0.5, target.y + 0.5, target.z + 0.5);
+  crackMesh.visible = true;
+  document.querySelector('#crackBar > div').style.width = Math.min(100, mine.progress * 100) + '%';
+  document.getElementById('crackBar').style.opacity = '1';
+  if (mine.progress >= 1) {
+    breakBlock(target, info.harvest);
+    resetMining();
+    // Mouse stays down: continue on the next target without waiting
+  }
+}
+
+function placeBlock(target) {
+  const held = inv[selected];
+  if (!held || !PLACEABLE.includes(held.id) || !target) return;
+  const nx = target.x + target.n[0], ny = target.y + target.n[1], nz = target.z + target.n[2];
+  if (ny < 0 || ny >= H) return;
+  const cur = world.get(nx, ny, nz);
+  if (!(cur === AIR || cur === WATER || cur === LAVA || cur === POPPY)) return;
+  if (held.id === POPPY) {
+    const below = world.get(nx, ny - 1, nz);
+    if (below !== GRASS && below !== DIRT) return;
+  }
+  const solid = !BLOCKS[held.id].cross;
+  const p = player.pos;
+  const overlaps = p.x - PHW < nx + 1 && p.x + PHW > nx && p.y < ny + 1 && p.y + PH > ny && p.z - PHW < nz + 1 && p.z + PHW > nz;
+  if (solid && overlaps) return;
+  world.set(nx, ny, nz, held.id);
+  held.n--;
+  if (held.n <= 0) inv[selected] = null;
+  invDirty = true;
+  SFX.place();
+  player.swing = 1;
+}
+
+// ============================================================
+// Sky and day/night cycle
+// ============================================================
+const SKY_DAY = new THREE.Color(0x7ec8ff), SKY_NIGHT = new THREE.Color(0x0a1224), SKY_DUSK = new THREE.Color(0xff8a4c);
+const skyColor = new THREE.Color();
+const sunDir = new THREE.Vector3(), moonDir = new THREE.Vector3();
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+scene.background = skyColor;
+
+function updateSky() {
+  const a = (gameTime / DAY_LENGTH % 1) * Math.PI * 2;
+  const s = Math.sin(a);
+  sunDir.set(Math.cos(a), s, 0.25).normalize();
+  moonDir.copy(sunDir).negate();
+  const daylight = smooth(-0.12, 0.22, s);
+  const dusk = Math.max(0, 1 - Math.abs(s) * 6) * 0.6;
+  skyColor.copy(SKY_NIGHT).lerp(SKY_DAY, daylight).lerp(SKY_DUSK, dusk);
+  scene.fog.color.copy(skyColor);
+  const far = Math.max(60, settings.render * CHUNK * 0.95);
+  scene.fog.far = far;
+  scene.fog.near = far * 0.5;
+
+  sunLight.position.copy(sunDir).multiplyScalar(100);
+  sunLight.color.setRGB(1, 1 - dusk * 0.35, 1 - dusk * 0.6);
+  sunLight.intensity = 0.15 + 0.85 * daylight;
+  hemi.intensity = 0.3 + 0.5 * daylight;
+
+  const cam = camera.position;
+  sunMesh.position.copy(cam).addScaledVector(sunDir, 500); sunMesh.lookAt(cam);
+  moonMesh.position.copy(cam).addScaledVector(moonDir, 500); moonMesh.lookAt(cam);
+  sunMesh.material.opacity = smooth(-0.1, 0.05, s);
+  moonMesh.material.opacity = smooth(-0.1, 0.05, -s) * 0.9;
+  stars.position.copy(cam);
+  starMat.opacity = Math.max(0, Math.min(0.9, 1 - daylight * 1.3));
+
+  clouds.position.set(player.pos.x, 118, player.pos.z);
+  clouds.material.color.setScalar(0.45 + 0.55 * daylight);
+  cloudTex.offset.set(-player.pos.x / 140 + gameTime * 0.004, -player.pos.z / 140 + gameTime * 0.002);
+}
+
+// ============================================================
+// HUD
+// ============================================================
+const heartsEl = document.getElementById('hearts');
+const breathEl = document.getElementById('breath');
+const selNameEl = document.getElementById('selName');
+const hintEl = document.getElementById('hint');
+const debugEl = document.getElementById('debug');
+for (let i = 0; i < 10; i++) heartsEl.appendChild(Object.assign(document.createElement('div'), { className: 'heart' }));
+for (let i = 0; i < 10; i++) breathEl.appendChild(Object.assign(document.createElement('div'), { className: 'bubble' }));
+const heartEls = [...heartsEl.children];
+const bubbleEls = [...breathEl.children];
+const underwaterEl = document.getElementById('underwater');
+let debugOn = false;
+let selNameTimer = 0;
+function showSelName() {
+  const s = inv[selected];
+  selNameEl.textContent = s ? itemName(s.id) : '';
+  selNameEl.style.opacity = s ? '1' : '0';
+  clearTimeout(selNameTimer);
+  selNameTimer = setTimeout(() => selNameEl.style.opacity = '0', 1500);
+}
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.opacity = '1';
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => el.style.opacity = '0', 1800);
+}
+function showHint(msg) {
+  hintEl.textContent = msg;
+  clearTimeout(showHint.t);
+  showHint.t = setTimeout(() => hintEl.textContent = '', 9000);
+}
+// Held item in the lower right: bobs while walking, swings on mining and placing
+const handEl = document.getElementById('hand');
+let handId = -2;
+function updateHand() {
+  const s = inv[selected];
+  const id = s ? s.id : -1;
+  if (id !== handId) {
+    handId = id;
+    if (s) { handEl.src = tileURL(iconTile(id)); handEl.style.display = 'block'; }
+    else handEl.style.display = 'none';
+  }
+  const walking = player.onGround && Math.hypot(player.vel.x, player.vel.z) > 0.5;
+  const bob = Math.sin(gameTime * 7) * (walking ? 6 : 1.5);
+  handEl.style.transform = `translate(${bob.toFixed(1)}px, ${(-Math.abs(bob) * 0.5).toFixed(1)}px) rotate(${(-player.swing * 60 + 12).toFixed(1)}deg)`;
+}
+function headInWater() {
+  return world && world.get(Math.floor(player.pos.x), Math.floor(player.pos.y + 1.5), Math.floor(player.pos.z)) === WATER;
+}
+function updateHUD(target, fpsVal) {
+  heartEls.forEach((el, i) => { el.className = 'heart'; el.style.opacity = Math.max(0.22, Math.min(1, (player.hp - i * 2) / 2)).toFixed(2); });
+  const uw = headInWater();
+  breathEl.style.display = uw ? 'flex' : 'none';
+  bubbleEls.forEach((el, i) => el.className = 'bubble' + (i < Math.ceil(player.breath) ? '' : ' empty'));
+  underwaterEl.style.opacity = uw ? '1' : '0';
+  if (debugOn) {
+    const p = player;
+    const cx = Math.floor(p.pos.x / CHUNK), cz = Math.floor(p.pos.z / CHUNK);
+    const below = world.get(Math.floor(p.pos.x), Math.floor(p.pos.y - 0.1), Math.floor(p.pos.z));
+    const looked = target ? `${itemName(target.id)} @ ${target.x}, ${target.y}, ${target.z}` : '-';
+    debugEl.textContent = [
+      `FPS ${fpsVal}   chunks ${world.chunks.size}   drops ${drops.length}   particles ${particles.length}`,
+      `XYZ ${p.pos.x.toFixed(2)} / ${p.pos.y.toFixed(2)} / ${p.pos.z.toFixed(2)}   chunk ${cx}, ${cz}`,
+      `seed ${world.seed}   day ${(gameTime / DAY_LENGTH % 1).toFixed(2)}   render ${settings.render}`,
+      `ground ${p.onGround}   fly ${p.fly}   water ${p.inWater}   hp ${p.hp}`,
+      `standing on: ${info(below) ? itemName(below) : '-'}`,
+      `looking at: ${looked}`
+    ].join('\n');
+  }
+}
+
+// ============================================================
+// UI modes, pointer lock, menus
+// ============================================================
+const titleEl = document.getElementById('title');
+const pauseEl = document.getElementById('pausePanel');
+const invEl = document.getElementById('invPanel');
+const deathEl = document.getElementById('death');
+const hudEl = document.getElementById('hud');
+const outline = new THREE.LineSegments(
+  new THREE.EdgesGeometry(new THREE.BoxGeometry(1.01, 1.01, 1.01)),
+  new THREE.LineBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.55 }));
+outline.visible = false;
+scene.add(outline);
+
+function requestLock() {
+  try {
+    const r = canvasEl.requestPointerLock();
+    if (r && r.catch) r.catch(() => toast('Click the game to capture the mouse'));
+  } catch (e) { /* not supported */ }
+}
+function setUiMode(m) {
+  const prev = uiMode;
+  uiMode = m;
+  inventoryOpen = m === 'inv';
+  for (const k in keys) delete keys[k];
+  invEl.classList.toggle('open', m === 'inv');
+  pauseEl.classList.toggle('open', m === 'pause');
+  deathEl.classList.toggle('open', m === 'dead');
+  titleEl.classList.toggle('hidden', m !== 'title');
+  if (m === 'title') document.getElementById('loading').textContent = '';
+  hudEl.style.visibility = m === 'title' ? 'hidden' : 'visible';
+  if (m === 'inv') {
+    if (document.pointerLockElement) document.exitPointerLock();
+    renderInventory();
+  }
+  if (prev === 'inv' && m !== 'inv') returnCraftGrid();
+  if (m !== 'play') { resetMining(); mouse.left = false; mouse.right = false; mouse.rightPressed = false; }
+  if (m === 'title' || m === 'pause' || m === 'dead') outline.visible = false;
+  invDirty = true;
+}
+
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement === canvasEl) return;
+  if (uiMode === 'play') setUiMode('pause');   // Esc releases the lock → pause menu
+});
+
+// ============================================================
+// Save / load (localStorage with try/catch; edits-only world format)
+// ============================================================
+function loadSave() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+    return s && s.v === 1 ? s : null;
+  } catch (e) { return null; }
+}
+function saveGame(silent = false) {
+  if (!world) return;
+  const data = {
+    v: 1, seed: world.seed, time: gameTime, edits: world.serializeEdits(),
+    player: { x: player.pos.x, y: player.pos.y, z: player.pos.z, yaw: player.yaw, pitch: player.pitch, hp: player.hp },
+    inv: inv.map(s => s ? [s.id, s.n] : null), selected
+  };
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+    if (!silent) toast('World saved');
+  } catch (e) {
+    toast('Save failed (browser storage is full or blocked)');
+  }
+}
+function teardownWorld() {
+  if (world) for (const ch of [...world.chunks.values()]) unloadChunk(ch);
+  for (let i = drops.length - 1; i >= 0; i--) removeDrop(i);
+  particles.length = 0;
+  resetMining();
+  world = null;
+}
+// Nearest dry, non-desert column to the origin, so the player never spawns underwater
+function findSpawn(w) {
+  for (let r = 0; r <= 400; r += 3) {
+    for (let a = 0; a < 8; a++) {
+      const gx = Math.round(Math.cos(a * Math.PI / 4) * r), gz = Math.round(Math.sin(a * Math.PI / 4) * r);
+      const h = w.heightAt(gx, gz);
+      if (h >= SEA + 2 && !w.isDesert(gx, gz, h)) return { x: gx + 0.5, y: h + 1, z: gz + 0.5 };
+    }
+  }
+  return { x: 0.5, y: w.heightAt(0, 0) + 1, z: 0.5 };
+}
+function startGame(fresh) {
+  ensureAudio();
+  const save = fresh ? null : loadSave();
+  teardownWorld();
+  const seed = save ? save.seed : ((Math.random() * 1e9) | 0);
+  world = new World(seed);
+  const sp = findSpawn(world);
+  spawnPoint.set(sp.x, sp.y, sp.z);
+  inv.fill(null);
+  craftGrid.fill(null);
+  selected = 0;
+  gameTime = DAY_LENGTH * 0.12; // start in the morning
+  if (save) {
+    world.loadEdits(save.edits);
+    gameTime = save.time || 0;
+    save.inv.forEach((s, i) => { if (i < INV_SIZE && s) inv[i] = { id: s[0], n: s[1] }; });
+    selected = save.selected || 0;
+    Object.assign(player, { yaw: save.player.yaw, pitch: save.player.pitch, hp: save.player.hp || 20 });
+    player.pos.set(save.player.x, save.player.y, save.player.z);
+  } else {
+    // Starter kit for a fresh world
+    inv[0] = { id: PICK_WOOD, n: 1 };
+    inv[1] = { id: AXE_WOOD, n: 1 };
+    inv[2] = { id: SHOVEL_WOOD, n: 1 };
+    inv[3] = { id: DIRT, n: 32 };
+    Object.assign(player, { yaw: 0, pitch: 0, hp: 20 });
+    player.pos.copy(spawnPoint);
+  }
+  Object.assign(player, { breath: 10, invuln: 0, hurt: 0, sinceHurt: 99, regen: 0, drown: 0, lava: 0, fallStart: null, dead: false, fly: false });
+  player.vel.set(0, 0, 0);
+  preloadAround();
+  invDirty = true;
+  setUiMode('play');
+  showSelName();
+  showHint('WASD move · Space jump (double-tap to fly) · LMB mine · RMB place · E inventory · Esc pause');
+  requestLock();
+}
+
+// ============================================================
+// Input
+// ============================================================
+document.addEventListener('keydown', e => {
+  if (uiMode === 'title') return;
+  if (e.code === 'F3') { e.preventDefault(); debugOn = !debugOn; debugEl.style.display = debugOn ? 'block' : 'none'; return; }
+  if (e.code === 'Escape') {
+    if (uiMode === 'inv') { e.preventDefault(); setUiMode('pause'); }
+    return;
+  }
+  if (uiMode === 'dead' || uiMode === 'pause') return;
+  if (e.code === 'KeyE' && !e.repeat) {
+    if (uiMode === 'play') setUiMode('inv');
+    else if (uiMode === 'inv') { setUiMode('play'); requestLock(); }
+    return;
+  }
+  if (uiMode === 'inv') return;
+  if (['Space', 'Tab'].includes(e.code)) e.preventDefault();
+  if (e.code === 'Space' && !e.repeat) {
+    const now = performance.now() / 1000;
+    if (now - player.lastSpace < 0.3) { player.fly = !player.fly; toast(player.fly ? 'Flying' : 'Walking'); }
+    player.lastSpace = now;
+  }
+  if (/^Digit[1-9]$/.test(e.code)) { selected = Number(e.code.slice(5)) - 1; invDirty = true; showSelName(); }
+  keys[e.code] = true;
+});
+document.addEventListener('keyup', e => { delete keys[e.code]; });
+document.addEventListener('wheel', e => {
+  if (uiMode !== 'play') return;
+  selected = (selected + (e.deltaY > 0 ? 1 : -1) + HOTBAR_SIZE) % HOTBAR_SIZE;
+  invDirty = true;
+  showSelName();
+}, { passive: true });
+document.addEventListener('mousemove', e => {
+  if (uiMode !== 'play' || document.pointerLockElement !== canvasEl) return;
+  player.yaw -= e.movementX * 0.0022 * settings.sens;
+  player.pitch -= e.movementY * 0.0022 * settings.sens;
+  player.pitch = Math.max(-1.55, Math.min(1.55, player.pitch));
+});
+canvasEl.addEventListener('mousedown', e => {
+  if (uiMode !== 'play') return;
+  if (document.pointerLockElement !== canvasEl) requestLock();
+  if (e.button === 0) mouse.left = true;
+  if (e.button === 2) { mouse.right = true; mouse.rightPressed = true; }
+});
+window.addEventListener('mouseup', e => {
+  if (e.button === 0) mouse.left = false;
+  if (e.button === 2) mouse.right = false;
+});
+document.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(true); });
+window.addEventListener('pagehide', () => saveGame(true));
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// Menu buttons
+document.getElementById('btnPlay').addEventListener('click', () => {
+  document.getElementById('loading').textContent = 'Generating world…';
+  setTimeout(() => startGame(false), 30);
+});
+document.getElementById('btnNew').addEventListener('click', () => {
+  if (loadSave() && !confirm('Delete the saved world and start a new one?')) return;
+  try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ }
+  document.getElementById('loading').textContent = 'Generating world…';
+  setTimeout(() => startGame(true), 30);
+});
+document.getElementById('btnResume').addEventListener('click', () => { setUiMode('play'); requestLock(); });
+document.getElementById('btnRespawn').addEventListener('click', respawn);
+document.getElementById('btnSave').addEventListener('click', () => saveGame(false));
+document.getElementById('btnQuit').addEventListener('click', () => {
+  saveGame(true);
+  teardownWorld();
+  document.getElementById('btnPlay').textContent = 'Continue';
+  document.getElementById('loading').textContent = '';
+  setUiMode('title');
+});
+
+// Settings sliders
+const sliders = {
+  render: [document.getElementById('setRender'), document.getElementById('valRender'), v => String(v)],
+  sens: [document.getElementById('setSens'), document.getElementById('valSens'), v => v.toFixed(2)],
+  fov: [document.getElementById('setFov'), document.getElementById('valFov'), v => String(v)],
+  vol: [document.getElementById('setVol'), document.getElementById('valVol'), v => Math.round(v * 100) + '%']
+};
+for (const key in sliders) {
+  const [input, label, fmt] = sliders[key];
+  input.value = settings[key];
+  label.textContent = fmt(Number(settings[key]));
+  input.addEventListener('input', () => {
+    settings[key] = Number(input.value);
+    label.textContent = fmt(settings[key]);
+    if (key === 'fov') { camera.fov = settings.fov; camera.updateProjectionMatrix(); }
+    if (key === 'vol' && masterGain) masterGain.gain.value = settings.vol;
+    saveSettings();
+  });
+}
+
+// ============================================================
+// Main loop
+// ============================================================
+let lastT = performance.now();
+let fpsAcc = 0, fpsFrames = 0, fpsVal = 0;
+let autosaveT = 0;
+const eyeV = new THREE.Vector3(), dirV = new THREE.Vector3();
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - lastT) / 1000);
+  lastT = now;
+  fpsAcc += dt; fpsFrames++;
+  if (fpsAcc >= 0.5) { fpsVal = Math.round(fpsFrames / fpsAcc); fpsAcc = 0; fpsFrames = 0; }
+
+  if (world && uiMode !== 'title') {
+    if (uiMode === 'play') {
+      gameTime += dt;
+      updatePlayer(dt);
+      autosaveT += dt;
+      if (autosaveT > 30) { autosaveT = 0; saveGame(true); }
+    }
+    const p = player;
+    const sneak = (!!keys.ShiftLeft || !!keys.ShiftRight) && !p.fly;
+    camera.position.set(p.pos.x, p.pos.y + (sneak ? EYE_SNEAK : EYE), p.pos.z);
+    if (p.hurt > 0) camera.position.x += (Math.random() - 0.5) * 0.08 * p.hurt;
+    camera.rotation.set(p.pitch, p.yaw, 0);
+    if (camera.fov !== settings.fov) { camera.fov = settings.fov; camera.updateProjectionMatrix(); }
+
+    eyeV.set(camera.position.x, camera.position.y, camera.position.z);
+    dirV.set(-Math.sin(p.yaw) * Math.cos(p.pitch), Math.sin(p.pitch), -Math.cos(p.yaw) * Math.cos(p.pitch));
+    const target = (uiMode === 'play' || uiMode === 'inv') ? raycastBlock(world, eyeV, dirV, 5.5) : null;
+    if (target && uiMode === 'play') {
+      outline.visible = true;
+      outline.position.set(target.x + 0.5, target.y + 0.5, target.z + 0.5);
+    } else outline.visible = false;
+
+    if (uiMode === 'play') {
+      updateMining(dt, target);
+      if (mouse.rightPressed && target) placeBlock(target);
+    }
+    mouse.rightPressed = false;
+    updateDrops(dt);
+    updateParticles(dt);
+    streamChunks(performance.now() + 9);
+    updateSky();
+    refreshInventoryUI();
+    updateHUD(target, fpsVal);
+    updateHand();
+  }
+  renderer.render(scene, camera);
+}
+
+// Boot
+syncBoot();
+function syncBoot() {
+  document.getElementById('btnPlay').textContent = loadSave() ? 'Continue' : 'Play';
+  setUiMode('title');
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
