@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Voxel Sandbox</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #87b9e8; font-family: 'Segoe UI', system-ui, sans-serif; user-select: none; }
+  #c { display: block; width: 100%; height: 100%; }
+
+  /* Прицел */
+  #crosshair {
+    position: fixed; left: 50%; top: 50%; width: 22px; height: 22px;
+    transform: translate(-50%, -50%); pointer-events: none; z-index: 10; mix-blend-mode: difference;
+  }
+  #crosshair::before, #crosshair::after {
+    content: ''; position: absolute; background: #fff;
+  }
+  #crosshair::before { left: 50%; top: 0; width: 2px; height: 100%; transform: translateX(-50%); }
+  #crosshair::after { top: 50%; left: 0; height: 2px; width: 100%; transform: translateY(-50%); }
+
+  /* Хотбар */
+  #hotbar {
+    position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+    display: flex; gap: 4px; padding: 5px; z-index: 10;
+    background: rgba(0,0,0,0.35); border-radius: 8px; border: 2px solid rgba(0,0,0,0.5);
+  }
+  .slot {
+    position: relative; width: 52px; height: 52px; border-radius: 5px;
+    background: rgba(255,255,255,0.12); border: 2px solid rgba(0,0,0,0.4);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .slot.active { border-color: #fff; background: rgba(255,255,255,0.28); transform: scale(1.06); }
+  .slot .sw { width: 34px; height: 34px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.25); }
+  .slot .count {
+    position: absolute; right: 3px; bottom: 1px; color: #fff; font-size: 13px; font-weight: 700;
+    text-shadow: 1px 1px 0 #000; pointer-events: none;
+  }
+  .slot .key { position: absolute; left: 3px; top: 1px; color: #ffe; font-size: 10px; opacity: 0.7; text-shadow: 1px 1px 0 #000; }
+
+  /* HUD */
+  #hud {
+    position: fixed; left: 12px; top: 12px; z-index: 10; color: #fff;
+    font-size: 13px; line-height: 1.5; text-shadow: 1px 1px 2px #000; pointer-events: none;
+  }
+  #hud b { color: #ffe08a; }
+
+  /* Подсказка */
+  #held {
+    position: fixed; right: 14px; bottom: 20px; z-index: 10; color: #fff;
+    font-size: 15px; font-weight: 700; text-shadow: 1px 1px 2px #000; text-align: right;
+  }
+
+  /* Оверлей старта */
+  #overlay {
+    position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, rgba(30,50,80,0.85), rgba(10,15,25,0.95));
+    backdrop-filter: blur(3px); transition: opacity 0.3s;
+  }
+  #overlay.hide { opacity: 0; pointer-events: none; }
+  .panel {
+    background: rgba(20,28,40,0.9); border: 2px solid rgba(255,255,255,0.15); border-radius: 14px;
+    padding: 34px 44px; max-width: 460px; color: #e8eef7; text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+  }
+  .panel h1 { font-size: 30px; margin-bottom: 6px; letter-spacing: 1px; }
+  .panel h1 span { color: #7ec8ff; }
+  .panel .sub { opacity: 0.7; margin-bottom: 20px; font-size: 14px; }
+  .panel .keys { text-align: left; font-size: 13px; line-height: 1.9; margin: 0 auto 22px; display: inline-block; }
+  .panel .keys kbd {
+    background: #2d3a4f; border: 1px solid #44566f; border-bottom-width: 2px; border-radius: 4px;
+    padding: 1px 7px; font-family: inherit; font-size: 12px; margin-right: 6px; min-width: 20px; display: inline-block; text-align: center;
+  }
+  .panel button {
+    font: inherit; font-size: 17px; font-weight: 700; padding: 12px 40px; border: none; border-radius: 9px;
+    background: linear-gradient(#3aa0ff, #2b7fd4); color: #fff; cursor: pointer; box-shadow: 0 6px 18px rgba(42,120,210,0.5);
+    transition: transform 0.1s, box-shadow 0.2s;
+  }
+  .panel button:hover { transform: translateY(-2px); box-shadow: 0 9px 24px rgba(42,120,210,0.6); }
+
+  /* вспышка урона/подбора */
+  #flash { position: fixed; inset: 0; z-index: 9; pointer-events: none; background: #fff; opacity: 0; transition: opacity 0.25s; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="crosshair"></div>
+<div id="hud"></div>
+<div id="held"></div>
+<div id="hotbar"></div>
+<div id="flash"></div>
+
+<div id="overlay">
+  <div class="panel">
+    <h1>VOXEL <span>SANDBOX</span></h1>
+    <div class="sub">Процедурный мир · добыча · постройка · физика предметов</div>
+    <div class="keys">
+      <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> движение</div>
+      <div><kbd>Space</kbd> прыжок · <kbd>Shift</kbd> спринт</div>
+      <div><kbd>ЛКМ</kbd> ломать блок · <kbd>ПКМ</kbd> ставить</div>
+      <div><kbd>Колесо</kbd> / <kbd>1-9</kbd> выбор блока</div>
+      <div><kbd>F</kbd> полёт · <kbd>Esc</kbd> пауза</div>
+    </div>
+    <button id="startBtn">Играть</button>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+"use strict";
+
+// ======================================================================
+//  Константы мира
+// ======================================================================
+const CHUNK = 16;              // размер чанка по X,Z
+const WORLD_H = 64;            // высота мира
+const RENDER_DIST = 6;         // радиус прогрузки чанков
+const GRAVITY = 28;
+const SEED = 1337;
+
+// Типы блоков
+const B = {
+  AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, SAND: 4, WOOD: 5, LEAVES: 6,
+  PLANK: 7, GLASS: 8, BRICK: 9, WATER: 10, SNOW: 11, COAL: 12, LAMP: 13
+};
+
+// Описание блоков: цвет сверху / по бокам / снизу, прозрачность, «светимость»
+const BLOCKS = {
+  [B.GRASS]:  { name: 'Трава',   top:'#6aa84f', side:'#7a6a3a', bottom:'#8a6d3b', solid:true },
+  [B.DIRT]:   { name: 'Земля',   all:'#8a6d3b', solid:true },
+  [B.STONE]:  { name: 'Камень',  all:'#8a8a8f', solid:true },
+  [B.SAND]:   { name: 'Песок',   all:'#e3d59b', solid:true },
+  [B.WOOD]:   { name: 'Бревно',  top:'#b08b4f', side:'#6e4f2a', bottom:'#b08b4f', solid:true },
+  [B.LEAVES]: { name: 'Листва',  all:'#4f8f3a', solid:true, alpha:0.92 },
+  [B.PLANK]:  { name: 'Доски',   all:'#c08f4e', solid:true },
+  [B.GLASS]:  { name: 'Стекло',  all:'#bfe6ff', solid:true, alpha:0.4, transparent:true },
+  [B.BRICK]:  { name: 'Кирпич',  all:'#9e4b3a', solid:true },
+  [B.WATER]:  { name: 'Вода',    all:'#3a74c4', solid:false, alpha:0.55, transparent:true },
+  [B.SNOW]:   { name: 'Снег',    all:'#f3f8ff', solid:true },
+  [B.COAL]:   { name: 'Уголь',   all:'#3a3a40', solid:true },
+  [B.LAMP]:   { name: 'Лампа',   all:'#ffd98a', solid:true, light:true }
+};
+
+function colorFor(id, face) {
+  const d = BLOCKS[id]; if (!d) return '#ff00ff';
+  if (face === 'top')    return d.top    || d.all;
+  if (face === 'bottom') return d.bottom || d.all;
+  return d.side || d.all;
+}
+function isSolid(id) { return id !== B.AIR && BLOCKS[id] && BLOCKS[id].solid; }
+function isTransparent(id) { return id === B.AIR || (BLOCKS[id] && BLOCKS[id].transparent); }
+
+// ======================================================================
+//  Шум (детерминированный value-noise с интерполяцией)
+// ======================================================================
+function hash2(x, y) {
+  let h = x * 374761393 + y * 668265263 + SEED * 69069;
+  h = (h ^ (h >> 13)) * 1274126177;
+  h = h ^ (h >> 16);
+  return (h >>> 0) / 4294967295;
+}
+function smooth(t) { return t * t * (3 - 2 * t); }
+function valueNoise(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  const xf = x - xi, yf = y - yi;
+  const a = hash2(xi, yi),     b = hash2(xi + 1, yi);
+  const c = hash2(xi, yi + 1), d = hash2(xi + 1, yi + 1);
+  const u = smooth(xf), v = smooth(yf);
+  return (a*(1-u)+b*u)*(1-v) + (c*(1-u)+d*u)*v;
+}
+function fbm(x, y, oct, scale) {
+  let amp = 1, freq = 1 / scale, sum = 0, norm = 0;
+  for (let i = 0; i < oct; i++) {
+    sum += amp * valueNoise(x * freq, y * freq);
+    norm += amp; amp *= 0.5; freq *= 2;
+  }
+  return sum / norm;
+}
+
+const SEA_LEVEL = 24;
+
+// Высота поверхности и биом
+function surfaceHeight(wx, wz) {
+  const base = fbm(wx + 1000, wz + 1000, 5, 90);
+  const hills = fbm(wx - 500, wz + 400, 3, 28);
+  let h = SEA_LEVEL - 4 + base * 30 + hills * 8;
+  return Math.floor(h);
+}
+function temperature(wx, wz) { return fbm(wx + 7000, wz - 3000, 2, 160); }
+
+// Генерация блока по мировым координатам
+function genBlock(wx, wy, wz, h, temp) {
+  if (wy > h) {
+    if (wy <= SEA_LEVEL) return B.WATER;
+    return B.AIR;
+  }
+  if (wy === h) {
+    if (h <= SEA_LEVEL) return B.SAND;
+    if (temp < 0.32 && h > SEA_LEVEL + 14) return B.SNOW;
+    return B.GRASS;
+  }
+  if (wy > h - 4) {
+    if (h <= SEA_LEVEL + 1) return B.SAND;
+    return B.DIRT;
+  }
+  // камень с вкраплениями угля
+  const ore = hash2(wx * 3 + wy, wz * 5 - wy);
+  if (ore > 0.965 && wy < h - 6) return B.COAL;
+  return B.STONE;
+}
+
+// ======================================================================
+//  Хранилище чанков
+// ======================================================================
+const chunks = new Map();              // key "cx,cz" -> Chunk
+const edits = new Map();               // key "x,y,z" -> block id (пользовательские правки)
+function ckey(cx, cz) { return cx + ',' + cz; }
+function bkey(x, y, z) { return x + ',' + y + ',' + z; }
+
+class Chunk {
+  constructor(cx, cz) {
+    this.cx = cx; this.cz = cz;
+    this.data = new Uint8Array(CHUNK * WORLD_H * CHUNK);
+    this.mesh = null; this.waterMesh = null;
+    this.dirty = true;
+    this.generate();
+  }
+  idx(x, y, z) { return (y * CHUNK + z) * CHUNK + x; }
+  get(x, y, z) {
+    if (y < 0 || y >= WORLD_H) return B.AIR;
+    return this.data[this.idx(x, y, z)];
+  }
+  set(x, y, z, v) { this.data[this.idx(x, y, z)] = v; }
+
+  generate() {
+    for (let x = 0; x < CHUNK; x++) {
+      for (let z = 0; z < CHUNK; z++) {
+        const wx = this.cx * CHUNK + x;
+        const wz = this.cz * CHUNK + z;
+        const h = surfaceHeight(wx, wz);
+        const temp = temperature(wx, wz);
+        for (let y = 0; y < WORLD_H; y++) {
+          let b = genBlock(wx, y, wz, h, temp);
+          const e = edits.get(bkey(wx, y, wz));
+          if (e !== undefined) b = e;
+          this.data[this.idx(x, y, z)] = b;
+        }
+        // деревья
+        if (h > SEA_LEVEL && temp >= 0.32) {
+          const r = hash2(wx * 13, wz * 7);
+          if (r > 0.985 && x > 1 && x < CHUNK - 2 && z > 1 && z < CHUNK - 2) {
+            this.plantTree(x, h + 1, z, wx, wz);
+          }
+        }
+      }
+    }
+  }
+  plantTree(x, y, z, wx, wz) {
+    const th = 4 + Math.floor(hash2(wx, wz) * 3);
+    for (let i = 0; i < th; i++) {
+      if (edits.has(bkey(wx, y + i, wz))) continue;
+      this.set(x, y + i, z, B.WOOD);
+    }
+    const top = y + th;
+    for (let dx = -2; dx <= 2; dx++)
+      for (let dz = -2; dz <= 2; dz++)
+        for (let dy = -1; dy <= 1; dy++) {
+          const lx = x + dx, lz = z + dz, ly = top + dy;
+          if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK || ly >= WORLD_H) continue;
+          if (Math.abs(dx) === 2 && Math.abs(dz) === 2) continue;
+          if (this.get(lx, ly, lz) === B.AIR) this.set(lx, ly, lz, B.LEAVES);
+        }
+    if (top + 2 < WORLD_H && this.get(x, top + 2, z) === B.AIR) this.set(x, top + 2, z, B.LEAVES);
+  }
+}
+
+function getChunk(cx, cz, create) {
+  const k = ckey(cx, cz);
+  let c = chunks.get(k);
+  if (!c && create) { c = new Chunk(cx, cz); chunks.set(k, c); }
+  return c;
+}
+
+// Глобальный доступ к блоку по мировым координатам
+function getBlock(x, y, z) {
+  if (y < 0 || y >= WORLD_H) return B.AIR;
+  const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK);
+  const c = chunks.get(ckey(cx, cz));
+  if (!c) {
+    // не прогружен — считаем «на лету» для коллизий у края
+    const h = surfaceHeight(x, z);
+    let b = genBlock(x, y, z, h, temperature(x, z));
+    const e = edits.get(bkey(x, y, z));
+    return e !== undefined ? e : b;
+  }
+  const lx = ((x % CHUNK) + CHUNK) % CHUNK;
+  const lz = ((z % CHUNK) + CHUNK) % CHUNK;
+  return c.get(lx, y, lz);
+}
+
+function setBlock(x, y, z, v) {
+  if (y < 0 || y >= WORLD_H) return;
+  const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK);
+  const c = getChunk(cx, cz, true);
+  const lx = ((x % CHUNK) + CHUNK) % CHUNK;
+  const lz = ((z % CHUNK) + CHUNK) % CHUNK;
+  c.set(lx, y, lz, v);
+  edits.set(bkey(x, y, z), v);
+  c.dirty = true;
+  // соседние чанки, если на границе
+  if (lx === 0) markDirty(cx - 1, cz);
+  if (lx === CHUNK - 1) markDirty(cx + 1, cz);
+  if (lz === 0) markDirty(cx, cz - 1);
+  if (lz === CHUNK - 1) markDirty(cx, cz + 1);
+}
+function markDirty(cx, cz) { const c = chunks.get(ckey(cx, cz)); if (c) c.dirty = true; }
+
+// ======================================================================
+//  Three.js сцена
+// ======================================================================
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setClearColor(0x87b9e8);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x87b9e8, RENDER_DIST * CHUNK * 0.55, RENDER_DIST * CHUNK * 0.95);
+
+const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 1000);
+
+// Освещение
+const sun = new THREE.DirectionalLight(0xfff4e0, 1.0);
+sun.position.set(0.5, 1, 0.3);
+scene.add(sun);
+const ambient = new THREE.HemisphereLight(0xbfe0ff, 0x4a5a3a, 0.75);
+scene.add(ambient);
+
+// материал: вершинные цвета + освещение по нормали «запечено» в цвет
+const opaqueMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+const waterMat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.62, depthWrite: false });
+
+// ======================================================================
+//  Построение меша чанка (только видимые грани)
+// ======================================================================
+const FACES = [
+  { dir: [ 1, 0, 0], corners: [[1,0,1],[1,0,0],[1,1,0],[1,1,1]], face:'side', n:[1,0,0] },
+  { dir: [-1, 0, 0], corners: [[0,0,0],[0,0,1],[0,1,1],[0,1,0]], face:'side', n:[-1,0,0] },
+  { dir: [ 0, 1, 0], corners: [[0,1,1],[1,1,1],[1,1,0],[0,1,0]], face:'top', n:[0,1,0] },
+  { dir: [ 0,-1, 0], corners: [[0,0,0],[1,0,0],[1,0,1],[0,0,1]], face:'bottom', n:[0,-1,0] },
+  { dir: [ 0, 0, 1], corners: [[0,0,1],[1,0,1],[1,1,1],[0,1,1]], face:'side', n:[0,0,1] },
+  { dir: [ 0, 0,-1], corners: [[1,0,0],[0,0,0],[0,1,0],[1,1,0]], face:'side', n:[0,0,-1] },
+];
+// освещённость грани по направлению (мягкий фейковый AO/дирекционал)
+const FACE_LIGHT = [0.78, 0.78, 1.0, 0.55, 0.72, 0.72];
+
+const _col = new THREE.Color();
+function buildChunkMesh(c) {
+  const posO = [], colO = [], norO = [], idxO = [];
+  const posW = [], colW = [], norW = [], idxW = [];
+
+  function neighbor(x, y, z) {
+    // учитывает соседние чанки
+    if (x >= 0 && x < CHUNK && z >= 0 && z < CHUNK) return c.get(x, y, z);
+    return getBlock(c.cx * CHUNK + x, y, c.cz * CHUNK + z);
+  }
+
+  for (let x = 0; x < CHUNK; x++)
+    for (let y = 0; y < WORLD_H; y++)
+      for (let z = 0; z < CHUNK; z++) {
+        const id = c.get(x, y, z);
+        if (id === B.AIR) continue;
+        const isWater = id === B.WATER;
+        const P = isWater ? posW : posO, Cc = isWater ? colW : colO;
+        const N = isWater ? norW : norO, I = isWater ? idxW : idxO;
+
+        for (let f = 0; f < 6; f++) {
+          const F = FACES[f];
+          const nx = x + F.dir[0], ny = y + F.dir[1], nz = z + F.dir[2];
+          const nb = neighbor(nx, ny, nz);
+          // грань видна, если сосед прозрачный и не тот же тип (для воды/стекла — не дублируем внутри)
+          if (!isTransparent(nb)) continue;
+          if (isWater && nb === B.WATER) continue;
+          if (BLOCKS[id] && BLOCKS[id].transparent && nb === id) continue;
+
+          // верх воды чуть ниже
+          const yOff = (isWater && F.n[1] === 1) ? -0.12 : 0;
+
+          const start = P.length / 3;
+          let light = FACE_LIGHT[f];
+          if (BLOCKS[id] && BLOCKS[id].light) light = 1.0;
+          _col.set(colorFor(id, F.face));
+          for (const corner of F.corners) {
+            P.push(x + corner[0], y + corner[1] + yOff, z + corner[2]);
+            N.push(F.n[0], F.n[1], F.n[2]);
+            Cc.push(_col.r * light, _col.g * light, _col.b * light);
+          }
+          I.push(start, start+1, start+2, start, start+2, start+3);
+        }
+      }
+
+  // собрать/обновить меши
+  function make(pos, col, nor, idx, mat, old) {
+    if (old) { scene.remove(old); old.geometry.dispose(); }
+    if (pos.length === 0) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setIndex(idx);
+    const m = new THREE.Mesh(g, mat);
+    m.position.set(c.cx * CHUNK, 0, c.cz * CHUNK);
+    scene.add(m);
+    return m;
+  }
+  c.mesh = make(posO, colO, norO, idxO, opaqueMat, c.mesh);
+  c.waterMesh = make(posW, colW, norW, idxW, waterMat, c.waterMesh);
+  c.dirty = false;
+}
+
+// ======================================================================
+//  Игрок / контроллер
+// ======================================================================
+const player = {
+  pos: new THREE.Vector3(8, 0, 8),
+  vel: new THREE.Vector3(),
+  onGround: false,
+  flying: false,
+  yaw: 0, pitch: 0,
+  width: 0.6, height: 1.8, eye: 1.62,
+};
+// старт над землёй
+player.pos.y = surfaceHeight(8, 8) + 3;
+
+const keys = {};
+let paused = true;
+
+const SPEED = 5.2, SPRINT = 8.4, FLY_SPEED = 11, JUMP = 9.2;
+
+function updatePlayer(dt) {
+  // направление по yaw
+  const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
+  let fx = 0, fz = 0;
+  if (keys['KeyW']) { fx -= sin; fz -= cos; }
+  if (keys['KeyS']) { fx += sin; fz += cos; }
+  if (keys['KeyA']) { fx -= cos; fz += sin; }
+  if (keys['KeyD']) { fx += cos; fz -= sin; }
+  const len = Math.hypot(fx, fz);
+  if (len > 0) { fx /= len; fz /= len; }
+
+  const sprint = keys['ShiftLeft'] || keys['ShiftRight'];
+
+  if (player.flying) {
+    const sp = FLY_SPEED * (sprint ? 1.8 : 1);
+    player.vel.x = fx * sp;
+    player.vel.z = fz * sp;
+    player.vel.y = 0;
+    if (keys['Space']) player.vel.y = sp;
+    if (sprint && (keys['ControlLeft'])) player.vel.y = -sp;
+    if (keys['ControlLeft']) player.vel.y = -sp;
+  } else {
+    const sp = sprint ? SPRINT : SPEED;
+    // плавный разгон по горизонтали
+    player.vel.x += (fx * sp - player.vel.x) * Math.min(1, dt * 12);
+    player.vel.z += (fz * sp - player.vel.z) * Math.min(1, dt * 12);
+    player.vel.y -= GRAVITY * dt;
+    if (keys['Space'] && player.onGround) { player.vel.y = JUMP; player.onGround = false; }
+  }
+
+  moveWithCollision(dt);
+
+  // камера
+  camera.position.set(player.pos.x, player.pos.y + player.eye, player.pos.z);
+  camera.rotation.order = 'YXZ';
+  camera.rotation.y = player.yaw;
+  camera.rotation.x = player.pitch;
+
+  // «в воде» — затемнение + замедление падения
+  const eyeBlock = getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y + player.eye), Math.floor(player.pos.z));
+  inWater = eyeBlock === B.WATER;
+}
+let inWater = false;
+
+// AABB-коллизии по осям
+function moveWithCollision(dt) {
+  const half = player.width / 2;
+  const steps = ['x', 'y', 'z'];
+  for (const ax of steps) {
+    let d = player.vel[ax] * dt;
+    if (d === 0) continue;
+    player.pos[ax] += d;
+
+    const minX = Math.floor(player.pos.x - half), maxX = Math.floor(player.pos.x + half);
+    const minY = Math.floor(player.pos.y),        maxY = Math.floor(player.pos.y + player.height);
+    const minZ = Math.floor(player.pos.z - half), maxZ = Math.floor(player.pos.z + half);
+
+    for (let bx = minX; bx <= maxX; bx++)
+      for (let by = minY; by <= maxY; by++)
+        for (let bz = minZ; bz <= maxZ; bz++) {
+          if (!isSolid(getBlock(bx, by, bz))) continue;
+          // пересечение есть — выталкиваем по текущей оси
+          if (ax === 'x') {
+            if (d > 0) player.pos.x = bx - half - 1e-4;
+            else       player.pos.x = bx + 1 + half + 1e-4;
+            player.vel.x = 0;
+          } else if (ax === 'z') {
+            if (d > 0) player.pos.z = bz - half - 1e-4;
+            else       player.pos.z = bz + 1 + half + 1e-4;
+            player.vel.z = 0;
+          } else {
+            if (d > 0) { player.pos.y = by - player.height - 1e-4; player.vel.y = 0; }
+            else       { player.pos.y = by + 1 + 1e-4; player.vel.y = 0; player.onGround = true; }
+          }
+        }
+    if (ax === 'y' && d > 0) { /* подпрыгнули в потолок */ }
+  }
+  // определить onGround отдельно (стоим ли на блоке)
+  if (!player.flying) {
+    const half2 = player.width / 2 - 0.02;
+    const fy = Math.floor(player.pos.y - 0.08);
+    let grounded = false;
+    for (let bx = Math.floor(player.pos.x - half2); bx <= Math.floor(player.pos.x + half2); bx++)
+      for (let bz = Math.floor(player.pos.z - half2); bz <= Math.floor(player.pos.z + half2); bz++)
+        if (isSolid(getBlock(bx, fy, bz))) grounded = true;
+    player.onGround = grounded;
+  }
+}
+
+// ======================================================================
+//  Raycast по вокселям (алгоритм Amanatides-Woo)
+// ======================================================================
+function raycastBlock(maxDist) {
+  const dir = new THREE.Vector3(0, 0, -1).applyEuler(camera.rotation).normalize();
+  const o = camera.position;
+  let x = Math.floor(o.x), y = Math.floor(o.y), z = Math.floor(o.z);
+  const stepX = Math.sign(dir.x), stepY = Math.sign(dir.y), stepZ = Math.sign(dir.z);
+  const tDeltaX = dir.x !== 0 ? Math.abs(1 / dir.x) : Infinity;
+  const tDeltaY = dir.y !== 0 ? Math.abs(1 / dir.y) : Infinity;
+  const tDeltaZ = dir.z !== 0 ? Math.abs(1 / dir.z) : Infinity;
+  function bound(p, d, s) {
+    if (d === 0) return Infinity;
+    const next = s > 0 ? Math.floor(p) + 1 : Math.floor(p);
+    return Math.abs((next - p) / d);
+  }
+  let tMaxX = bound(o.x, dir.x, stepX);
+  let tMaxY = bound(o.y, dir.y, stepY);
+  let tMaxZ = bound(o.z, dir.z, stepZ);
+  let nx = 0, ny = 0, nz = 0;
+  let t = 0;
+  for (let i = 0; i < 200; i++) {
+    const b = getBlock(x, y, z);
+    if (b !== B.AIR && b !== B.WATER) {
+      return { x, y, z, nx, ny, nz, block: b };
+    }
+    if (tMaxX < tMaxY && tMaxX < tMaxZ) {
+      x += stepX; t = tMaxX; tMaxX += tDeltaX; nx = -stepX; ny = 0; nz = 0;
+    } else if (tMaxY < tMaxZ) {
+      y += stepY; t = tMaxY; tMaxY += tDeltaY; nx = 0; ny = -stepY; nz = 0;
+    } else {
+      z += stepZ; t = tMaxZ; tMaxZ += tDeltaZ; nx = 0; ny = 0; nz = -stepZ;
+    }
+    if (t > maxDist) break;
+  }
+  return null;
+}
+
+// Контур выделенного блока
+const highlight = new THREE.LineSegments(
+  new THREE.EdgesGeometry(new THREE.BoxGeometry(1.002, 1.002, 1.002)),
+  new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.5 })
+);
+highlight.visible = false;
+scene.add(highlight);
+
+// ======================================================================
+//  Физические дропы предметов
+// ======================================================================
+const drops = [];
+const dropGeo = new THREE.BoxGeometry(0.28, 0.28, 0.28);
+function spawnDrop(x, y, z, block) {
+  const mat = new THREE.MeshLambertMaterial({ color: colorFor(block, 'side') });
+  const mesh = new THREE.Mesh(dropGeo, mat);
+  mesh.position.set(x + 0.5, y + 0.4, z + 0.5);
+  scene.add(mesh);
+  drops.push({
+    mesh, block,
+    vel: new THREE.Vector3((Math.random()-0.5)*2, 3 + Math.random()*1.5, (Math.random()-0.5)*2),
+    life: 0, spin: Math.random() * 2
+  });
+}
+function updateDrops(dt) {
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i];
+    d.life += dt;
+    d.vel.y -= GRAVITY * dt;
+    const p = d.mesh.position;
+    // простая коллизия с землёй
+    p.x += d.vel.x * dt;
+    p.z += d.vel.z * dt;
+    const ny = p.y + d.vel.y * dt;
+    if (isSolid(getBlock(Math.floor(p.x), Math.floor(ny - 0.14), Math.floor(p.z)))) {
+      d.vel.y = 0; d.vel.x *= 0.6; d.vel.z *= 0.6;
+    } else {
+      p.y = ny;
+    }
+    d.mesh.rotation.y += d.spin * dt;
+    d.mesh.position.y += Math.sin(d.life * 3) * 0.0015;
+
+    // магнит + подбор
+    const dist = p.distanceTo(player.pos.clone().add(new THREE.Vector3(0, 0.9, 0)));
+    if (d.life > 0.5 && dist < 2.2) {
+      const pull = player.pos.clone().add(new THREE.Vector3(0, 0.9, 0)).sub(p).normalize().multiplyScalar(6 * dt);
+      p.add(pull);
+    }
+    if (d.life > 0.5 && dist < 0.8) {
+      addToInventory(d.block, 1);
+      scene.remove(d.mesh); d.mesh.geometry; d.mesh.material.dispose();
+      drops.splice(i, 1);
+      flashPickup();
+    }
+    if (d.life > 120) { scene.remove(d.mesh); d.mesh.material.dispose(); drops.splice(i, 1); }
+  }
+}
+
+// ======================================================================
+//  Частицы разрушения
+// ======================================================================
+const particles = [];
+function spawnBreakParticles(x, y, z, block) {
+  const col = new THREE.Color(colorFor(block, 'side'));
+  for (let i = 0; i < 12; i++) {
+    const g = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+    const m = new THREE.MeshLambertMaterial({ color: col });
+    const mesh = new THREE.Mesh(g, m);
+    mesh.position.set(x + 0.2 + Math.random()*0.6, y + 0.2 + Math.random()*0.6, z + 0.2 + Math.random()*0.6);
+    scene.add(mesh);
+    particles.push({
+      mesh, life: 0, max: 0.6 + Math.random()*0.4,
+      vel: new THREE.Vector3((Math.random()-0.5)*4, Math.random()*4+1, (Math.random()-0.5)*4)
+    });
+  }
+}
+function updateParticles(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life += dt;
+    p.vel.y -= GRAVITY * dt;
+    p.mesh.position.addScaledVector(p.vel, dt);
+    const s = 1 - p.life / p.max;
+    p.mesh.scale.setScalar(Math.max(0.01, s));
+    if (p.life >= p.max) { scene.remove(p.mesh); p.mesh.geometry.dispose(); p.mesh.material.dispose(); particles.splice(i, 1); }
+  }
+}
+
+// ======================================================================
+//  Инвентарь / хотбар
+// ======================================================================
+const PALETTE = [B.GRASS, B.DIRT, B.STONE, B.SAND, B.WOOD, B.PLANK, B.GLASS, B.BRICK, B.LAMP];
+const inventory = PALETTE.map((id, i) => ({ id, count: i === 0 ? 64 : 10 }));
+let selected = 0;
+
+function addToInventory(block, n) {
+  // листва/вода не кладём как отдельные — заменяем на осмысленное
+  let target = block;
+  if (block === B.LEAVES) target = B.LEAVES; // оставим, но её нет в палитре — добавим слот
+  let slot = inventory.find(s => s.id === target);
+  if (!slot) {
+    // найдём пустой/заменяемый — просто добавим новый слот в конец палитры если место есть
+    if (inventory.length < 9) { inventory.push({ id: target, count: 0 }); slot = inventory[inventory.length-1]; }
+    else slot = inventory[selected];
+  }
+  slot.count += n;
+  renderHotbar();
+}
+function consumeSelected() {
+  const s = inventory[selected];
+  if (!s || s.count <= 0) return null;
+  s.count--; renderHotbar();
+  return s.id;
+}
+
+const hotbarEl = document.getElementById('hotbar');
+function renderHotbar() {
+  hotbarEl.innerHTML = '';
+  inventory.forEach((s, i) => {
+    const div = document.createElement('div');
+    div.className = 'slot' + (i === selected ? ' active' : '');
+    const sw = document.createElement('div');
+    sw.className = 'sw';
+    const c = new THREE.Color(colorFor(s.id, 'side'));
+    const top = new THREE.Color(colorFor(s.id, 'top'));
+    sw.style.background = `linear-gradient(135deg, #${top.getHexString()}, #${c.getHexString()})`;
+    div.appendChild(sw);
+    const key = document.createElement('div'); key.className = 'key'; key.textContent = i + 1; div.appendChild(key);
+    const cnt = document.createElement('div'); cnt.className = 'count'; cnt.textContent = s.count; div.appendChild(cnt);
+    div.onclick = () => { selected = i; renderHotbar(); updateHeld(); };
+    hotbarEl.appendChild(div);
+  });
+}
+const heldEl = document.getElementById('held');
+function updateHeld() {
+  const s = inventory[selected];
+  heldEl.textContent = s ? (BLOCKS[s.id].name + ' ×' + s.count) : '';
+}
+
+// ======================================================================
+//  Прогрузка чанков вокруг игрока
+// ======================================================================
+let meshQueue = [];
+function updateChunks() {
+  const pcx = Math.floor(player.pos.x / CHUNK);
+  const pcz = Math.floor(player.pos.z / CHUNK);
+
+  // создать недостающие
+  for (let dx = -RENDER_DIST; dx <= RENDER_DIST; dx++)
+    for (let dz = -RENDER_DIST; dz <= RENDER_DIST; dz++) {
+      if (dx*dx + dz*dz > (RENDER_DIST+0.5)*(RENDER_DIST+0.5)) continue;
+      const cx = pcx + dx, cz = pcz + dz;
+      if (!chunks.has(ckey(cx, cz))) getChunk(cx, cz, true);
+    }
+
+  // выгрузить дальние
+  for (const [k, c] of chunks) {
+    if (Math.abs(c.cx - pcx) > RENDER_DIST + 1 || Math.abs(c.cz - pcz) > RENDER_DIST + 1) {
+      if (c.mesh) { scene.remove(c.mesh); c.mesh.geometry.dispose(); }
+      if (c.waterMesh) { scene.remove(c.waterMesh); c.waterMesh.geometry.dispose(); }
+      chunks.delete(k);
+    }
+  }
+
+  // собрать очередь грязных по близости
+  meshQueue = [];
+  for (const c of chunks.values())
+    if (c.dirty) meshQueue.push(c);
+  meshQueue.sort((a, b) => {
+    const da = (a.cx-pcx)**2 + (a.cz-pcz)**2;
+    const db = (b.cx-pcx)**2 + (b.cz-pcz)**2;
+    return da - db;
+  });
+}
+
+// ======================================================================
+//  Ввод
+// ======================================================================
+const overlay = document.getElementById('overlay');
+document.getElementById('startBtn').onclick = () => canvas.requestPointerLock();
+
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement === canvas) {
+    paused = false; overlay.classList.add('hide');
+  } else {
+    paused = true; overlay.classList.remove('hide');
+  }
+});
+
+document.addEventListener('mousemove', (e) => {
+  if (paused) return;
+  const sens = 0.0022;
+  player.yaw   -= e.movementX * sens;
+  player.pitch -= e.movementY * sens;
+  const lim = Math.PI / 2 - 0.01;
+  player.pitch = Math.max(-lim, Math.min(lim, player.pitch));
+});
+
+document.addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (e.code === 'KeyF') player.flying = !player.flying;
+  if (e.code.startsWith('Digit')) {
+    const n = parseInt(e.code.slice(5)) - 1;
+    if (n >= 0 && n < inventory.length) { selected = n; renderHotbar(); updateHeld(); }
+  }
+  if (['Space','ArrowUp','ArrowDown'].includes(e.code)) e.preventDefault();
+});
+document.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+canvas.addEventListener('wheel', (e) => {
+  if (paused) return;
+  selected = (selected + (e.deltaY > 0 ? 1 : -1) + inventory.length) % inventory.length;
+  renderHotbar(); updateHeld();
+});
+
+// клики: лом / установка
+let mineHold = false, mineTarget = null, mineProgress = 0;
+canvas.addEventListener('mousedown', (e) => {
+  if (paused) return;
+  if (e.button === 0) {
+    const hit = raycastBlock(6);
+    if (hit) { breakBlock(hit); }
+  } else if (e.button === 2) {
+    const hit = raycastBlock(6);
+    if (hit) placeBlock(hit);
+  }
+});
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+function breakBlock(hit) {
+  const b = hit.block;
+  if (b === B.AIR || b === B.WATER) return;
+  setBlock(hit.x, hit.y, hit.z, B.AIR);
+  spawnBreakParticles(hit.x, hit.y, hit.z, b);
+  // дроп: бревно/доски/камень дают себя; трава даёт землю; уголь даёт уголь
+  let drop = b;
+  if (b === B.GRASS) drop = B.DIRT;
+  if (b === B.SNOW) drop = B.DIRT;
+  spawnDrop(hit.x, hit.y, hit.z, drop);
+}
+
+function placeBlock(hit) {
+  const px = hit.x + hit.nx, py = hit.y + hit.ny, pz = hit.z + hit.nz;
+  if (py < 0 || py >= WORLD_H) return;
+  if (getBlock(px, py, pz) !== B.AIR && getBlock(px, py, pz) !== B.WATER) return;
+  // не ставить внутрь игрока
+  const half = player.width/2 + 0.3;
+  if (px + 1 > player.pos.x - half && px < player.pos.x + half &&
+      pz + 1 > player.pos.z - half && pz < player.pos.z + half &&
+      py + 1 > player.pos.y && py < player.pos.y + player.height) return;
+
+  const id = consumeSelected();
+  if (id == null) return;
+  setBlock(px, py, pz, id);
+  // маленькая отдача выделения
+  highlight.scale.setScalar(1.08);
+}
+
+// ======================================================================
+//  Вспышки / HUD
+// ======================================================================
+const flashEl = document.getElementById('flash');
+let pickupFlash = 0;
+function flashPickup() { pickupFlash = 0.35; }
+
+const hudEl = document.getElementById('hud');
+let fps = 0, fpsAcc = 0, fpsFrames = 0;
+
+function updateHUD(dt) {
+  fpsAcc += dt; fpsFrames++;
+  if (fpsAcc >= 0.4) { fps = Math.round(fpsFrames / fpsAcc); fpsAcc = 0; fpsFrames = 0; }
+  const hit = raycastBlock(6);
+  const look = hit ? BLOCKS[hit.block].name : '—';
+  hudEl.innerHTML =
+    `<b>Voxel Sandbox</b><br>` +
+    `FPS: ${fps}<br>` +
+    `XYZ: ${player.pos.x.toFixed(1)}, ${player.pos.y.toFixed(1)}, ${player.pos.z.toFixed(1)}<br>` +
+    `Чанков: ${chunks.size} · Дропов: ${drops.length}<br>` +
+    `Режим: ${player.flying ? 'полёт' : 'ходьба'}${inWater ? ' · в воде' : ''}<br>` +
+    `Смотрю: ${look}`;
+}
+
+// ======================================================================
+//  Цикл
+// ======================================================================
+let last = performance.now();
+let dayTime = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+  const now = performance.now();
+  let dt = (now - last) / 1000;
+  last = now;
+  if (dt > 0.1) dt = 0.1;
+
+  if (!paused) {
+    updatePlayer(dt);
+    updateDrops(dt);
+    updateParticles(dt);
+
+    // выделение блока
+    const hit = raycastBlock(6);
+    if (hit) {
+      highlight.visible = true;
+      highlight.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
+      highlight.scale.x += (1 - highlight.scale.x) * 0.3;
+      highlight.scale.y = highlight.scale.x; highlight.scale.z = highlight.scale.x;
+    } else highlight.visible = false;
+
+    updateHUD(dt);
+  }
+
+  // лёгкий цикл дня (двигаем солнце)
+  dayTime += dt * 0.02;
+  const sunAngle = dayTime;
+  sun.position.set(Math.cos(sunAngle) * 0.6, Math.sin(sunAngle) * 0.9 + 0.25, 0.35);
+  const daylight = Math.max(0.15, Math.sin(sunAngle) * 0.5 + 0.55);
+  sun.intensity = daylight;
+  ambient.intensity = 0.4 + daylight * 0.5;
+  const sky = new THREE.Color(0x87b9e8).multiplyScalar(0.35 + daylight * 0.65);
+  renderer.setClearColor(sky);
+  scene.fog.color.copy(sky);
+
+  // прогрузка/меши
+  updateChunks();
+  let budget = 3; // чанков за кадр
+  for (const c of meshQueue) {
+    if (budget-- <= 0) break;
+    buildChunkMesh(c);
+  }
+
+  // вода в глазах — подкрасить
+  if (inWater) renderer.setClearColor(new THREE.Color(0x24507f));
+
+  // вспышка подбора
+  if (pickupFlash > 0) { pickupFlash -= dt; flashEl.style.opacity = Math.max(0, pickupFlash * 0.3); }
+  else flashEl.style.opacity = 0;
+
+  renderer.render(scene, camera);
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// Инициализация: прогрузить стартовые чанки и опустить игрока
+updateChunks();
+for (const c of chunks.values()) buildChunkMesh(c);
+// поставить игрока ровно на поверхность
+(function spawnSafe() {
+  const sx = 8, sz = 8;
+  for (let y = WORLD_H - 1; y > 0; y--) {
+    if (isSolid(getBlock(sx, y, sz))) { player.pos.set(sx + 0.5, y + 1.2, sz + 0.5); break; }
+  }
+})();
+
+renderHotbar();
+updateHeld();
+animate();
+</script>
+</body>
+</html>
