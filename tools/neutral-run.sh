@@ -16,6 +16,9 @@
 # Переменные окружения:
 #   BENCH_PROFILES  где лежат чистые профили (по умолчанию ~/.bench-profiles)
 #   BENCH_PROXY     http-прокси только для процесса агента (например, для гео-ограничений)
+#   BENCH_CATALOG_CLONE  opencode: дописать в каталог модель, которой там ещё нет, копией похожей
+#                        "provider/new-id=existing-id", например
+#                        "openrouter/meta/muse-ember-1.1:free=meta/muse-ember"
 
 set -u
 zmodload zsh/datetime
@@ -44,6 +47,21 @@ agent_cmd() {   # agent model effort runhome; промпт добавляетс�
     opencode)
       # свежий каталог моделей: в чистом профиле встроенный устаревает
       curl -fsS https://models.dev/api.json -o $runhome/models.json || die "не скачался каталог models.dev"
+      if [[ -n ${BENCH_CATALOG_CLONE:-} ]]; then
+        python3 -I - $runhome/models.json "$BENCH_CATALOG_CLONE" <<'PY' >&2 || die "BENCH_CATALOG_CLONE не применился"
+import json, sys
+path, spec = sys.argv[1], sys.argv[2]
+new, src = spec.split('=', 1)
+prov, new_id = new.split('/', 1)
+d = json.load(open(path)); models = d[prov]['models']
+m = dict(models[src]); m['id'] = new_id; m['name'] = new_id
+if new_id.endswith(':free'):
+    m['cost'] = {'input': 0, 'output': 0}
+models[new_id] = m
+json.dump(d, open(path, 'w'))
+print(f'catalog: {prov}/{new_id} <- {src}')
+PY
+      fi
       print -l -- OPENCODE_MODELS_PATH=$runhome/models.json OPENCODE_DISABLE_CLAUDE_CODE=1 \
         OPENCODE_DISABLE_AUTOUPDATE=1 -- \
         opencode run --standalone --auto -m "$model#$effort" ;;
