@@ -3,7 +3,8 @@
 # без личных CLAUDE.md / AGENTS.md, skills, MCP, плагинов и памяти.
 #
 #   tools/neutral-run.sh login <agent>
-#       один раз войти в чистый профиль агента (claude, codex; opencode — если нужен платный провайдер)
+#       один раз войти в чистый профиль агента (codex; opencode — если нужен платный провайдер)
+#   Claude Code: токен подписки из `claude setup-token` положить в $BENCH_PROFILES/claude/oauth-token (chmod 600)
 #
 #   tools/neutral-run.sh <agent> <model> <effort> <vendor/slug> [prompt-id]
 #       agent:  opencode | claude | codex
@@ -47,7 +48,10 @@ agent_cmd() {   # agent model effort runhome; промпт добавляетс�
         OPENCODE_DISABLE_AUTOUPDATE=1 -- \
         opencode run --standalone --auto -m "$model#$effort" ;;
     claude)
-      print -l -- CLAUDE_CONFIG_DIR=$PROFILES/claude/.claude CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 -- \
+      local tok=$PROFILES/claude/oauth-token
+      [[ -s $tok ]] || die "нет токена $tok (claude setup-token)"
+      print -l -- CLAUDE_CONFIG_DIR=$PROFILES/claude/.claude CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
+        CLAUDE_CODE_OAUTH_TOKEN=$(<$tok) -- \
         claude -p --dangerously-skip-permissions --model "$model" --effort "$effort" ;;
     codex)
       print -l -- CODEX_HOME=$PROFILES/codex/.codex -- \
@@ -63,7 +67,7 @@ if [[ ${1:-} == login ]]; then
   mkdir -p $home/.claude $home/.codex
   local -a env=("${(@f)$(agent_env $home)}")
   case $agent in
-    claude)   exec env -i $env CLAUDE_CONFIG_DIR=$home/.claude claude ;;
+    claude)   die "для claude: claude setup-token, токен в $home/oauth-token" ;;
     codex)    exec env -i $env CODEX_HOME=$home/.codex codex login ;;
     opencode) exec env -i $env opencode auth login ;;
     *) die "login: укажи claude, codex или opencode" ;;
