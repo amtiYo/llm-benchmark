@@ -1,0 +1,110 @@
+#!/bin/zsh
+# Нейтральный прогон модели: пустая папка вне репо, чистый профиль агента,
+# без личных CLAUDE.md / AGENTS.md, skills, MCP, плагинов и памяти.
+#
+#   tools/neutral-run.sh login <agent>
+#       один раз войти в чистый профиль агента (claude, codex; opencode — если нужен платный провайдер)
+#
+#   tools/neutral-run.sh <agent> <model> <effort> <vendor/slug> [prompt-id]
+#       agent:  opencode | claude | codex
+#       model:  как его понимает агент (opencode/muse-ember-1.1-free, claude-opus-5-5, gpt-6.1-sol)
+#       effort: уровень из каталога модели; без суффикса в названии строки = максимальный
+#       vendor/slug: куда положить результат, относительно «Результаты моделей» (meta/muse-ember-1-1)
+#       prompt-id: файл в tools/prompts, по умолчанию A-P3
+#
+# Переменные окружения:
+#   BENCH_PROFILES  где лежат чистые профили (по умолчанию ~/.bench-profiles)
+#   BENCH_PROXY     http-прокси только для процесса агента (например, для гео-ограничений)
+
+set -u
+zmodload zsh/datetime
+SCRIPT_DIR=${0:A:h}
+REPO=${SCRIPT_DIR:h}
+PROFILES=${BENCH_PROFILES:-$HOME/.bench-profiles}
+
+die() { print -u2 -- "neutral-run: $*"; exit 1; }
+
+# Окружение агента: только PATH, язык и подменённый HOME.
+agent_env() {
+  local home=$1
+  local -a e=(PATH=/opt/homebrew/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
+              TERM=xterm-256color LANG=en_US.UTF-8
+              HOME=$home
+              XDG_CONFIG_HOME=$home/.config XDG_DATA_HOME=$home/.local/share
+              XDG_CACHE_HOME=$home/.cache XDG_STATE_HOME=$home/.local/state)
+  [[ -n ${BENCH_PROXY:-} ]] && e+=(HTTPS_PROXY=$BENCH_PROXY HTTP_PROXY=$BENCH_PROXY
+                                    https_proxy=$BENCH_PROXY http_proxy=$BENCH_PROXY)
+  print -l -- $e
+}
+
+agent_cmd() {   # agent model effort runhome; промпт добавляется последним аргументом снаружи
+  local agent=$1 model=$2 effort=$3 runhome=$4
+  case $agent in
+    opencode)
+      # свежий каталог моделей: в чистом профиле встроенный устаревает
+      curl -fsS https://models.dev/api.json -o $runhome/models.json || die "не скачался каталог models.dev"
+      print -l -- OPENCODE_MODELS_PATH=$runhome/models.json OPENCODE_DISABLE_CLAUDE_CODE=1 \
+        OPENCODE_DISABLE_AUTOUPDATE=1 -- \
+        opencode run --standalone --auto -m "$model#$effort" ;;
+    claude)
+      print -l -- CLAUDE_CONFIG_DIR=$PROFILES/claude/.claude CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 -- \
+        claude -p --dangerously-skip-permissions --model "$model" --effort "$effort" ;;
+    codex)
+      print -l -- CODEX_HOME=$PROFILES/codex/.codex -- \
+        codex exec --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox \
+          --disable memories --disable apps \
+          -m "$model" -c "model_reasoning_effort=\"$effort\"" ;;
+    *) die "неизвестный агент: $agent" ;;
+  esac
+}
+
+if [[ ${1:-} == login ]]; then
+  agent=${2:-}; home=$PROFILES/$agent
+  mkdir -p $home/.claude $home/.codex
+  local -a env=("${(@f)$(agent_env $home)}")
+  case $agent in
+    claude)   exec env -i $env CLAUDE_CONFIG_DIR=$home/.claude claude ;;
+    codex)    exec env -i $env CODEX_HOME=$home/.codex codex login ;;
+    opencode) exec env -i $env opencode auth login ;;
+    *) die "login: укажи claude, codex или opencode" ;;
+  esac
+fi
+
+(( $# >= 4 )) || { sed -n '2,18p' $0; exit 1; }
+agent=$1 model=$2 effort=$3 dest=$4 pid=${5:-A-P3}
+prompt_file=$SCRIPT_DIR/prompts/$pid.txt
+[[ -f $prompt_file ]] || die "нет промпта $prompt_file"
+prompt=$(<$prompt_file)
+target="$REPO/Результаты моделей/$dest.html"
+[[ -d ${target:h} ]] || die "нет папки вендора ${target:h}"
+
+home=$PROFILES/$agent
+mkdir -p $home/.claude $home/.codex
+run=$(mktemp -d)            # случайная папка в системном TMPDIR
+work=$run/game; mkdir -p $work
+
+local -a env=("${(@f)$(agent_env $home)}")
+local -a spec=("${(@f)$(agent_cmd $agent $model $effort $run)}")
+local -a extra=() cmd=()
+local i=${spec[(i)--]}
+extra=(${spec[1,i-1]}); cmd=(${spec[i+1,-1]} "$prompt")
+
+print -- "run dir: $run"
+print -- "agent:   $agent  model: $model  effort: $effort  prompt: $pid"
+[[ -n ${BENCH_PROXY:-} ]] && print -- "proxy:   $BENCH_PROXY"
+
+start=$EPOCHSECONDS
+( cd $work && env -i $env $extra $cmd ) 2>&1 | tee $run/agent.log
+code=${pipestatus[1]}
+secs=$(( EPOCHSECONDS - start ))
+
+printf 'exit: %d\ntime: %d:%02d  (%d s, в Model Board писать %d/86400)\n' \
+  $code $(( secs / 60 )) $(( secs % 60 )) $secs $secs
+
+htmls=(${(f)"$(find $work -name '*.html' -not -path '*/node_modules/*' 2>/dev/null)"})
+if (( ${#htmls} == 1 )); then
+  cp $htmls[1] $target && print -- "result:  ${htmls[1]} -> $target"
+else
+  print -- "result:  найдено ${#htmls} html, ничего не скопировано:"; print -l -- $htmls
+fi
+exit $code
