@@ -14,7 +14,9 @@
 #       prompt-id: файл в tools/prompts, по умолчанию A-P3
 #
 # Переменные окружения:
-#   BENCH_PROFILES  где лежат чистые профили (по умолчанию ~/.bench-profiles)
+#   BENCH_PROFILES  где лежат доступы агентов (по умолчанию ~/.bench-profiles); сам HOME
+#                   на каждый прогон новый, из профиля берутся только ссылки на ключи,
+#                   чтобы кэши (npm, puppeteer, браузеры) не переходили от модели к модели
 #   BENCH_PROXY     http-прокси только для процесса агента (например, для гео-ограничений)
 #   BENCH_CATALOG_CLONE  opencode: дописать в каталог модель, которой там ещё нет, копией похожей
 #                        "provider/new-id=existing-id", например
@@ -35,7 +37,8 @@ agent_env() {
               TERM=xterm-256color LANG=en_US.UTF-8
               HOME=$home
               XDG_CONFIG_HOME=$home/.config XDG_DATA_HOME=$home/.local/share
-              XDG_CACHE_HOME=$home/.cache XDG_STATE_HOME=$home/.local/state)
+              XDG_CACHE_HOME=$home/.cache XDG_STATE_HOME=$home/.local/state
+              TMPDIR=$home/tmp)
   [[ -n ${BENCH_PROXY:-} ]] && e+=(HTTPS_PROXY=$BENCH_PROXY HTTP_PROXY=$BENCH_PROXY
                                     https_proxy=$BENCH_PROXY http_proxy=$BENCH_PROXY)
   print -l -- $e
@@ -68,11 +71,11 @@ PY
     claude)
       local tok=$PROFILES/claude/oauth-token
       [[ -s $tok ]] || die "нет токена $tok (claude setup-token)"
-      print -l -- CLAUDE_CONFIG_DIR=$PROFILES/claude/.claude CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
+      print -l -- CLAUDE_CONFIG_DIR=$runhome/home/.claude CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
         CLAUDE_CODE_OAUTH_TOKEN=$(<$tok) -- \
         claude -p --dangerously-skip-permissions --model "$model" --effort "$effort" ;;
     codex)
-      print -l -- CODEX_HOME=$PROFILES/codex/.codex -- \
+      print -l -- CODEX_HOME=$runhome/home/.codex -- \
         codex exec --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox \
           --disable memories --disable apps \
           -m "$model" -c "model_reasoning_effort=\"$effort\"" ;;
@@ -100,10 +103,15 @@ prompt=$(<$prompt_file)
 target="$REPO/Результаты моделей/$dest.html"
 [[ -d ${target:h} ]] || die "нет папки вендора ${target:h}"
 
-home=$PROFILES/$agent
-mkdir -p $home/.claude $home/.codex
 run=$(mktemp -d)            # случайная папка в системном TMPDIR
-work=$run/game; mkdir -p $work
+work=$run/game home=$run/home
+mkdir -p $work $home/.claude $home/.codex $home/.local/share/opencode $home/tmp
+# в свежий HOME — только ссылки на доступы из профиля
+link_cred() { [[ -e $1 ]] && ln -s $1 $2 }
+link_cred $PROFILES/opencode/.local/share/opencode/auth.json $home/.local/share/opencode/auth.json
+link_cred $PROFILES/codex/.codex/auth.json $home/.codex/auth.json
+# модели иногда пишут мимо папки прогона в /tmp: запомнить, что там было до старта
+tmp_before=(/private/tmp/*(N))
 
 local -a env=("${(@f)$(agent_env $home)}")
 local -a spec=("${(@f)$(agent_cmd $agent $model $effort $run)}")
@@ -122,6 +130,9 @@ secs=$(( EPOCHSECONDS - start ))
 
 printf 'exit: %d\ntime: %d:%02d  (%d s, в Model Board писать %d/86400)\n' \
   $code $(( secs / 60 )) $(( secs % 60 )) $secs $secs
+
+tmp_after=(/private/tmp/*(N)); tmp_new=(${tmp_after:|tmp_before})
+(( ${#tmp_new} )) && { print -- "в /tmp появилось за время прогона (проверить и удалить, если это от модели):"; print -l -- "  "$^tmp_new; }
 
 htmls=(${(f)"$(find $work -name '*.html' -not -path '*/node_modules/*' 2>/dev/null)"})
 if (( ${#htmls} == 1 )); then
