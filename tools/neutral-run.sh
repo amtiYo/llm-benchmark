@@ -9,7 +9,8 @@
 #   tools/neutral-run.sh <agent> <model> <effort> <vendor/slug> [prompt-id]
 #       agent:  opencode | claude | codex
 #       model:  как его понимает агент (opencode/muse-ember-1.1-free, claude-opus-5-5, gpt-6.1-sol)
-#       effort: уровень из каталога модели; без суффикса в названии строки = максимальный
+#       effort: уровень из каталога модели; без суффикса в названии строки = максимальный;
+#               "-" для opencode, если у модели нет уровней (только вкл/выкл рассуждений)
 #       vendor/slug: куда положить результат, относительно «Результаты моделей» (meta/muse-ember-1-1)
 #       prompt-id: файл в tools/prompts, по умолчанию A-P3
 #
@@ -67,7 +68,7 @@ PY
       fi
       print -l -- OPENCODE_MODELS_PATH=$runhome/models.json OPENCODE_DISABLE_CLAUDE_CODE=1 \
         OPENCODE_DISABLE_AUTOUPDATE=1 -- \
-        opencode run --standalone --auto -m "$model#$effort" ;;
+        opencode run --standalone --auto -m "$([[ $effort == - ]] && print -r -- $model || print -r -- "$model#$effort")" ;;
     claude)
       local tok=$PROFILES/claude/oauth-token
       [[ -s $tok ]] || die "нет токена $tok (claude setup-token)"
