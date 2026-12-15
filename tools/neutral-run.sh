@@ -133,8 +133,9 @@ PY
     claude)
       local tok=$PROFILES/claude/oauth-token
       [[ -s $tok ]] || die "нет токена $tok (claude setup-token)"
+      # субагенты на модели прогона: встроенный Explore иначе идёт на Haiku, а промпт обещает ту же модель
       print -l -- CLAUDE_CONFIG_DIR=$runhome/home/.claude CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
-        CLAUDE_CODE_OAUTH_TOKEN=$(<$tok) -- \
+        CLAUDE_CODE_SUBAGENT_MODEL=$model CLAUDE_CODE_OAUTH_TOKEN=$(<$tok) -- \
         claude -p --dangerously-skip-permissions --model "$model" --effort "$effort" $kit_claude \
           ${SID:+${${RESUME:#1}:+--session-id}} ${SID:+${${(M)RESUME:#1}:+--resume}} $SID ;;
     codex)
