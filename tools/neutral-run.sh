@@ -30,6 +30,8 @@
 #   BENCH_PROXY     http-прокси только для процесса агента (например, для гео-ограничений)
 #   BENCH_RUNS      где оставлять папки прогонов B-* (по умолчанию ~/bench-runs)
 #   BENCH_BLENDER_MCP  папка сервера Blender MCP (по умолчанию ~/Dev/vendor/blender_mcp/mcp)
+#   BENCH_RETRY_MIN    B-*: сколько минут ждать после лимита или обрыва перед продолжением сессии (15)
+#   BENCH_MAX_RESUMES  B-*: сколько раз продолжать сессию, прежде чем сдаться (200)
 #   BENCH_CATALOG_CLONE  opencode: дописать в каталог модель, которой там ещё нет, копией похожей
 #                        "provider/new-id=existing-id", например
 #                        "openrouter/meta/muse-ember-1.1:free=meta/muse-ember"
@@ -132,12 +134,15 @@ PY
       [[ -s $tok ]] || die "нет токена $tok (claude setup-token)"
       print -l -- CLAUDE_CONFIG_DIR=$runhome/home/.claude CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
         CLAUDE_CODE_OAUTH_TOKEN=$(<$tok) -- \
-        claude -p --dangerously-skip-permissions --model "$model" --effort "$effort" $kit_claude ;;
+        claude -p --dangerously-skip-permissions --model "$model" --effort "$effort" $kit_claude \
+          ${SID:+${${RESUME:#1}:+--session-id}} ${SID:+${${(M)RESUME:#1}:+--resume}} $SID ;;
     codex)
+      # продолжение: codex exec resume <id> <промпт>, флаги те же
       print -l -- CODEX_HOME=$runhome/home/.codex -- \
-        codex $kit_codex_top exec --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox $kit_codex \
+        codex $kit_codex_top exec ${${(M)RESUME:#1}:+resume} --skip-git-repo-check \
+          --dangerously-bypass-approvals-and-sandbox $kit_codex \
           --disable memories --disable apps \
-          -m "$model" -c "model_reasoning_effort=\"$effort\"" ;;
+          -m "$model" -c "model_reasoning_effort=\"$effort\"" ${${(M)RESUME:#1}:+$SID} ;;
     *) die "неизвестный агент: $agent" ;;
   esac
 }
@@ -187,22 +192,49 @@ link_cred $PROFILES/codex/.codex/auth.json $home/.codex/auth.json
 tmp_before=(/private/tmp/*(N))
 
 local -a env=("${(@f)$(agent_env $home)}")
-local -a spec=("${(@f)$(agent_cmd $agent $model $effort $run)}")
-local -a extra=() cmd=()
-local i=${spec[(i)--]}
-extra=(${spec[1,i-1]}); cmd=(${spec[i+1,-1]} "$prompt")
+# B-*: у claude сессия с заранее известным id, чтобы её можно было продолжить
+SID= RESUME=0
+(( KIT )) && [[ $agent == claude ]] && SID=$(uuidgen | tr A-Z a-z)
+
+# агент целиком: env -- команда промпт; лог дописывается
+run_agent() {   # промпт
+  local -a spec=("${(@f)$(agent_cmd $agent $model $effort $run)}")
+  local i=${spec[(i)--]}
+  ( cd $work && env -i $env ${spec[1,i-1]} ${spec[i+1,-1]} "$1" < /dev/null ) 2>&1 | tee -a $run/agent.log
+  return ${pipestatus[1]}
+}
+
+# сессия кончилась из-за лимита подписки, а не потому что модель закончила
+hit_limit() {
+  # узкие шаблоны: в отчёте об игре легко встретить «rate limit» или «limit reached»
+  tail -n 30 $run/agent.log | grep -qiE "usage limit|hit your limit|out of credits"
+}
 
 print -- "run dir: $run"
 print -- "agent:   $agent  model: $model  effort: $effort  prompt: $pid"
 [[ -n ${BENCH_PROXY:-} ]] && print -- "proxy:   $BENCH_PROXY"
 
-start=$EPOCHSECONDS
-( cd $work && env -i $env $extra $cmd < /dev/null ) 2>&1 | tee $run/agent.log
-code=${pipestatus[1]}
-secs=$(( EPOCHSECONDS - start ))
+start=$EPOCHSECONDS waited=0 resumes=0
+run_agent "$prompt"; code=$?
+
+# B-*: при лимите или обрыве ждём и продолжаем ту же сессию, а не начинаем заново.
+# Ctrl-C (130) останавливает прогон. Ожидание не входит в время прогона.
+# без слов из hit_limit: агент печатает промпт в лог, иначе раннер примет его за новый лимит
+CONTINUE="Your session was interrupted. Continue the task where you left off."
+retry_min=${BENCH_RETRY_MIN:-15} max_resumes=${BENCH_MAX_RESUMES:-200}
+while (( KIT && code != 130 && resumes < max_resumes )) && { (( code != 0 )) || hit_limit }; do
+  [[ $agent == codex ]] && SID=$(grep -m1 -oE '^session id: [0-9a-f-]+' $run/agent.log | cut -d' ' -f3)
+  [[ -n $SID ]] || { print -- "neutral-run: не нашёл id сессии, продолжить нечего"; break }
+  print -- "neutral-run: агент остановился (exit $code), $(date +%H:%M) жду $retry_min мин и продолжаю сессию $SID"
+  t0=$EPOCHSECONDS; sleep $(( retry_min * 60 )); waited=$(( waited + EPOCHSECONDS - t0 ))
+  resumes=$(( resumes + 1 )) RESUME=1
+  run_agent "$CONTINUE"; code=$?
+done
+secs=$(( EPOCHSECONDS - start - waited ))
 
 printf 'exit: %d\ntime: %d:%02d  (%d s, в Model Board писать %d/86400)\n' \
   $code $(( secs / 60 )) $(( secs % 60 )) $secs $secs
+(( resumes )) && printf 'resumes: %d, ожидание лимитов %d мин (в время не входит)\n' $resumes $(( waited / 60 ))
 
 tmp_after=(/private/tmp/*(N)); tmp_new=(${tmp_after:|tmp_before})
 (( ${#tmp_new} )) && { print -- "в /tmp появилось за время прогона (проверить и удалить, если это от модели):"; print -l -- "  "$^tmp_new; }
