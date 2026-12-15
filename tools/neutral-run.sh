@@ -14,11 +14,22 @@
 #       vendor/slug: куда положить результат, относительно «Результаты моделей» (meta/muse-ember-1-1)
 #       prompt-id: файл в tools/prompts, по умолчанию A-P3
 #
+# Промпты B-* (игра на Unreal) получают набор для разработки, одинаковый для claude и codex:
+#   - Unreal MCP через tools/unreal-mcp-bridge.py (редактор агент открывает сам, мост ждёт его);
+#   - Blender MCP (blender.org lab), в том числе инструменты *_for_cli без открытого Blender;
+#   - навыки и хук Epic из tools/agent-kit/unreal-engine-skills
+#     (claude: --plugin-dir; codex: ~/.agents/skills + hooks.json);
+#   - веб-поиск у codex (--search; у claude он встроен).
+#   Результат B-* — папка проекта: она остаётся в $BENCH_RUNS, в репо ничего не копируется.
+#   opencode для B-* не поддерживается.
+#
 # Переменные окружения:
 #   BENCH_PROFILES  где лежат доступы агентов (по умолчанию ~/.bench-profiles); сам HOME
 #                   на каждый прогон новый, из профиля берутся только ссылки на ключи,
 #                   чтобы кэши (npm, puppeteer, браузеры) не переходили от модели к модели
 #   BENCH_PROXY     http-прокси только для процесса агента (например, для гео-ограничений)
+#   BENCH_RUNS      где оставлять папки прогонов B-* (по умолчанию ~/bench-runs)
+#   BENCH_BLENDER_MCP  папка сервера Blender MCP (по умолчанию ~/Dev/vendor/blender_mcp/mcp)
 #   BENCH_CATALOG_CLONE  opencode: дописать в каталог модель, которой там ещё нет, копией похожей
 #                        "provider/new-id=existing-id", например
 #                        "openrouter/meta/muse-ember-1.1:free=meta/muse-ember"
@@ -28,6 +39,13 @@ zmodload zsh/datetime
 SCRIPT_DIR=${0:A:h}
 REPO=${SCRIPT_DIR:h}
 PROFILES=${BENCH_PROFILES:-$HOME/.bench-profiles}
+KIT_DIR=$SCRIPT_DIR/agent-kit/unreal-engine-skills
+BRIDGE=$SCRIPT_DIR/unreal-mcp-bridge.py
+BLENDER_MCP=${BENCH_BLENDER_MCP:-$HOME/Dev/vendor/blender_mcp/mcp}
+BLENDER_BIN=/Applications/Blender.app/Contents/MacOS/Blender
+UE_EDITOR="/Users/Shared/Epic Games/UE_5.9/Engine/Binaries/Mac/UnrealEditor.app"
+UV_BIN=$HOME/.local/bin/uv
+KIT=0
 
 die() { print -u2 -- "neutral-run: $*"; exit 1; }
 
@@ -45,8 +63,48 @@ agent_env() {
   print -l -- $e
 }
 
+# Набор для B-*: конфиги MCP, навыки и хук в свежем HOME прогона.
+setup_kit() {
+  local runhome=$1 home=$1/home
+  python3 -I - $runhome/mcp.json "$BRIDGE" "$UV_BIN" "$BLENDER_MCP" "$BLENDER_BIN" <<'PY' || die "не записался mcp.json"
+import json, sys
+out, bridge, uv, bmcp, bbin = sys.argv[1:]
+json.dump({"mcpServers": {
+    "unreal-mcp": {"type": "stdio", "command": "/usr/bin/python3", "args": [bridge]},
+    "blender": {"type": "stdio", "command": uv, "args": ["run", "--project", bmcp, "blender-mcp"],
+                "env": {"BLENDER_PATH": bbin}},
+}}, open(out, "w"), indent=2)
+PY
+  # codex: те же серверы в config.toml, навыки в ~/.agents/skills, хук Epic в hooks.json
+  cat > $home/.codex/config.toml <<TOML
+[mcp_servers.unreal-mcp]
+command = "/usr/bin/python3"
+args = ["$BRIDGE"]
+
+[mcp_servers.blender]
+command = "$UV_BIN"
+args = ["run", "--project", "$BLENDER_MCP", "blender-mcp"]
+startup_timeout_sec = 60
+
+[mcp_servers.blender.env]
+BLENDER_PATH = "$BLENDER_BIN"
+TOML
+  mkdir -p $home/.agents/skills
+  cp -R $KIT_DIR/skills/. $home/.agents/skills/
+  cat > $home/.codex/hooks.json <<JSON
+{"hooks": {"SessionStart": [{"matcher": "startup|resume|clear",
+  "hooks": [{"type": "command", "command": "bash '$KIT_DIR/hooks/unreal-context.sh'", "timeout": 5}]}]}}
+JSON
+}
+
 agent_cmd() {   # agent model effort runhome; промпт добавляется последним аргументом снаружи
   local agent=$1 model=$2 effort=$3 runhome=$4
+  local -a kit_claude=() kit_codex_top=() kit_codex=()
+  if (( KIT )); then
+    kit_claude=(--strict-mcp-config --mcp-config $runhome/mcp.json --plugin-dir $KIT_DIR)
+    kit_codex_top=(--search)
+    kit_codex=(--dangerously-bypass-hook-trust)
+  fi
   case $agent in
     opencode)
       # свежий каталог моделей: в чистом профиле встроенный устаревает
@@ -74,10 +132,10 @@ PY
       [[ -s $tok ]] || die "нет токена $tok (claude setup-token)"
       print -l -- CLAUDE_CONFIG_DIR=$runhome/home/.claude CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
         CLAUDE_CODE_OAUTH_TOKEN=$(<$tok) -- \
-        claude -p --dangerously-skip-permissions --model "$model" --effort "$effort" ;;
+        claude -p --dangerously-skip-permissions --model "$model" --effort "$effort" $kit_claude ;;
     codex)
       print -l -- CODEX_HOME=$runhome/home/.codex -- \
-        codex exec --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox \
+        codex $kit_codex_top exec --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox $kit_codex \
           --disable memories --disable apps \
           -m "$model" -c "model_reasoning_effort=\"$effort\"" ;;
     *) die "неизвестный агент: $agent" ;;
@@ -102,15 +160,29 @@ prompt_file=$SCRIPT_DIR/prompts/$pid.txt
 [[ -f $prompt_file ]] || die "нет промпта $prompt_file"
 prompt=$(<$prompt_file)
 target="$REPO/Результаты моделей/$dest.html"
-[[ -d ${target:h} ]] || die "нет папки вендора ${target:h}"
+[[ $pid == B-* ]] && KIT=1
 
-run=$(mktemp -d)            # случайная папка в системном TMPDIR
+if (( KIT )); then
+  [[ $agent == opencode ]] && die "B-* гоняем только через claude или codex"
+  [[ -d $UE_EDITOR ]] || die "нет Unreal 5.9: $UE_EDITOR"
+  [[ -x $BLENDER_BIN ]] || die "нет Blender: $BLENDER_BIN"
+  [[ -d $BLENDER_MCP ]] || die "нет Blender MCP: $BLENDER_MCP"
+  # мост ходит на порт 8000: редактор от прошлого прогона перехватил бы вызовы
+  lsof -nP -iTCP:8000 -sTCP:LISTEN >/dev/null 2>&1 && die "порт 8000 занят: закрой Unreal Editor от прошлого прогона"
+  # долгий прогон держим не в TMPDIR: его чистит перезагрузка
+  run=${BENCH_RUNS:-$HOME/bench-runs}/${dest//\//-}-$pid-$(date +%Y%m%d-%H%M%S)
+  mkdir -p $run || die "не создать $run"
+else
+  [[ -d ${target:h} ]] || die "нет папки вендора ${target:h}"
+  run=$(mktemp -d)          # случайная папка в системном TMPDIR
+fi
 work=$run/game home=$run/home
 mkdir -p $work $home/.claude $home/.codex $home/.local/share/opencode $home/tmp
 # в свежий HOME — только ссылки на доступы из профиля
 link_cred() { [[ -e $1 ]] && ln -s $1 $2 }
 link_cred $PROFILES/opencode/.local/share/opencode/auth.json $home/.local/share/opencode/auth.json
 link_cred $PROFILES/codex/.codex/auth.json $home/.codex/auth.json
+(( KIT )) && setup_kit $run
 # модели иногда пишут мимо папки прогона в /tmp: запомнить, что там было до старта
 tmp_before=(/private/tmp/*(N))
 
@@ -125,7 +197,7 @@ print -- "agent:   $agent  model: $model  effort: $effort  prompt: $pid"
 [[ -n ${BENCH_PROXY:-} ]] && print -- "proxy:   $BENCH_PROXY"
 
 start=$EPOCHSECONDS
-( cd $work && env -i $env $extra $cmd ) 2>&1 | tee $run/agent.log
+( cd $work && env -i $env $extra $cmd < /dev/null ) 2>&1 | tee $run/agent.log
 code=${pipestatus[1]}
 secs=$(( EPOCHSECONDS - start ))
 
@@ -134,6 +206,12 @@ printf 'exit: %d\ntime: %d:%02d  (%d s, в Model Board писать %d/86400)\n'
 
 tmp_after=(/private/tmp/*(N)); tmp_new=(${tmp_after:|tmp_before})
 (( ${#tmp_new} )) && { print -- "в /tmp появилось за время прогона (проверить и удалить, если это от модели):"; print -l -- "  "$^tmp_new; }
+
+if (( KIT )); then
+  print -- "result:  папка проекта $work"
+  pgrep -q UnrealEditor && print -- "         Unreal Editor ещё открыт: закрой его перед следующим прогоном"
+  exit $code
+fi
 
 htmls=(${(f)"$(find $work -name '*.html' -not -path '*/node_modules/*' 2>/dev/null)"})
 if (( ${#htmls} == 1 )); then
