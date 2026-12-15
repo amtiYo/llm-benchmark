@@ -24,6 +24,14 @@
 #   и без .app копируются в «Результаты моделей/<vendor/slug>/<prompt-id>/» (store_project).
 #   opencode для B-* не поддерживается.
 #
+#   tools/neutral-run.sh pause <папка прогона B-*>
+#       остановить идущий прогон: раннер, агента и всё, что он запустил; отработанное время
+#       сохраняется в <папка>/run.meta, после этого терминал можно закрыть
+#   tools/neutral-run.sh resume <папка прогона B-*>
+#       продолжить ту же сессию тем же сообщением, что после лимита; время складывается с прошлым.
+#       Субагенты claude не теряются: их записи лежат в папке прогона, при продолжении агент
+#       получает уведомление о незаконченных и будит их через SendMessage
+#
 # Переменные окружения:
 #   BENCH_PROFILES  где лежат доступы агентов (по умолчанию ~/.bench-profiles); сам HOME
 #                   на каждый прогон новый, из профиля берутся только ссылки на ключи,
@@ -161,6 +169,48 @@ if [[ ${1:-} == login ]]; then
   esac
 fi
 
+# B-*: состояние прогона в его папке. run.meta: параметры и отработанное время (переживает паузу),
+# run.state: живой раннер, начало текущего отрезка и ожидание лимитов в нём
+read_kv() {   # файл префикс: строки key=value -> переменные <префикс>_key
+  local k v
+  while IFS='=' read -r k v; do [[ $k =~ '^[a-z_]+$' ]] && typeset -g "$2_$k=$v"; done < $1
+}
+descendants() { local p; for p in $(pgrep -P $1); do print -- $p; descendants $p; done }
+
+if [[ ${1:-} == pause ]]; then
+  run=${${2:?"pause: укажи папку прогона"}:A}
+  [[ -f $run/run.meta && -f $run/run.state ]] || die "pause: $run сейчас не идёт (нет run.state)"
+  read_kv $run/run.meta m; read_kv $run/run.state s
+  now=$EPOCHSECONDS waited=${s_waited:-0}
+  [[ -n ${s_wait_start:-} ]] && waited=$(( waited + now - s_wait_start ))
+  procs=($(descendants $s_runner))
+  # редактор и игру агент часто пускает в фоне: они уходят от родителя, ищем по пути проекта
+  procs+=(${(f)"$(pgrep -f -- "$run/" | grep -vx $$)"})
+  procs+=(${(f)"$(lsof -a -c Blender -d cwd -Fpn 2>/dev/null | awk -v r="$run/" '/^p/{p=substr($0,2)} /^n/{if(index(substr($0,2),r)==1) print p}')"})
+  procs=(${(u)procs:#})
+  kill -KILL $s_runner 2>/dev/null
+  (( ${#procs} )) && { kill -TERM $procs 2>/dev/null; sleep 5; kill -KILL $procs 2>/dev/null }
+  elapsed=$(( m_elapsed + now - s_seg_start - waited ))
+  sed -i '' "s/^elapsed=.*/elapsed=$elapsed/" $run/run.meta
+  rm -f $run/run.state
+  printf 'pause:   %s\n         отработано %d:%02d, процессов остановлено %d\n         продолжить: %s resume %s\n' \
+    $run $(( elapsed / 3600 )) $(( elapsed % 3600 / 60 )) $(( ${#procs} + 1 )) $0 $run
+  exit 0
+fi
+
+RESUME_RUN=0
+if [[ ${1:-} == resume ]]; then
+  run=${${2:?"resume: укажи папку прогона"}:A}
+  [[ -f $run/run.meta ]] || die "resume: нет $run/run.meta"
+  if [[ -f $run/run.state ]]; then
+    read_kv $run/run.state s
+    kill -0 $s_runner 2>/dev/null && die "resume: прогон ещё идёт (раннер $s_runner)"
+  fi
+  read_kv $run/run.meta m
+  set -- $m_agent $m_model $m_effort $m_dest $m_pid
+  RESUME_RUN=1
+fi
+
 (( $# >= 4 )) || { sed -n '2,18p' $0; exit 1; }
 agent=$1 model=$2 effort=$3 dest=$4 pid=${5:-A-P3}
 prompt_file=$SCRIPT_DIR/prompts/$pid.txt
@@ -176,27 +226,38 @@ if (( KIT )); then
   [[ -d $BLENDER_MCP ]] || die "нет Blender MCP: $BLENDER_MCP"
   # мост ходит на порт 8000: редактор от прошлого прогона перехватил бы вызовы
   lsof -nP -iTCP:8000 -sTCP:LISTEN >/dev/null 2>&1 && die "порт 8000 занят: закрой Unreal Editor от прошлого прогона"
-  # долгий прогон держим не в TMPDIR: его чистит перезагрузка
-  run=${BENCH_RUNS:-$HOME/bench-runs}/${dest//\//-}-$pid-$(date +%Y%m%d-%H%M%S)
-  mkdir -p $run || die "не создать $run"
+  if (( RESUME_RUN )); then
+    [[ -d $run/game ]] || die "resume: нет $run/game"
+  else
+    # долгий прогон держим не в TMPDIR: его чистит перезагрузка
+    run=${BENCH_RUNS:-$HOME/bench-runs}/${dest//\//-}-$pid-$(date +%Y%m%d-%H%M%S)
+    mkdir -p $run || die "не создать $run"
+  fi
 else
+  (( RESUME_RUN )) && die "resume есть только у прогонов B-*"
   [[ -d ${target:h} ]] || die "нет папки вендора ${target:h}"
   run=$(mktemp -d)          # случайная папка в системном TMPDIR
 fi
 work=$run/game home=$run/home
 mkdir -p $work $home/.claude $home/.codex $home/.local/share/opencode $home/tmp
 # в свежий HOME — только ссылки на доступы из профиля
-link_cred() { [[ -e $1 ]] && ln -s $1 $2 }
+link_cred() { [[ -e $1 && ! -L $2 ]] && ln -s $1 $2 }
 link_cred $PROFILES/opencode/.local/share/opencode/auth.json $home/.local/share/opencode/auth.json
 link_cred $PROFILES/codex/.codex/auth.json $home/.codex/auth.json
-(( KIT )) && setup_kit $run
+(( KIT && ! RESUME_RUN )) && setup_kit $run
 # модели иногда пишут мимо папки прогона в /tmp: запомнить, что там было до старта
 tmp_before=(/private/tmp/*(N))
 
 local -a env=("${(@f)$(agent_env $home)}")
 # B-*: у claude сессия с заранее известным id, чтобы её можно было продолжить
-SID= RESUME=0
-(( KIT )) && [[ $agent == claude ]] && SID=$(uuidgen | tr A-Z a-z)
+SID= RESUME=0 prev=0
+if (( RESUME_RUN )); then
+  SID=$m_sid prev=$m_elapsed
+  [[ $agent == codex ]] && SID=$(grep -m1 -oE '^session id: [0-9a-f-]+' $run/agent.log | cut -d' ' -f3)
+else
+  (( KIT )) && [[ $agent == claude ]] && SID=$(uuidgen | tr A-Z a-z)
+  (( KIT )) && print -l -- agent=$agent model=$model effort=$effort dest=$dest pid=$pid sid=$SID elapsed=0 > $run/run.meta
+fi
 
 # агент целиком: env -- команда промпт; лог дописывается
 run_agent() {   # промпт
@@ -233,23 +294,36 @@ print -- "run dir: $run"
 print -- "agent:   $agent  model: $model  effort: $effort  prompt: $pid"
 [[ -n ${BENCH_PROXY:-} ]] && print -- "proxy:   $BENCH_PROXY"
 
+# без слов из hit_limit: агент печатает промпт в лог, иначе раннер примет его за новый лимит
+CONTINUE="Your session was interrupted. Continue the task where you left off."
 start=$EPOCHSECONDS waited=0 resumes=0
-run_agent "$prompt"; code=$?
+write_state() { (( KIT )) && print -l -- runner=$$ seg_start=$start waited=$waited ${1:+wait_start=$1} > $run/run.state }
+write_state
+if (( RESUME_RUN )); then
+  printf 'resume:  сессия %s, уже отработано %d:%02d\n' $SID $(( prev / 3600 )) $(( prev % 3600 / 60 ))
+  RESUME=1; run_agent "$CONTINUE"; code=$?
+else
+  run_agent "$prompt"; code=$?
+fi
 
 # B-*: при лимите или обрыве ждём и продолжаем ту же сессию, а не начинаем заново.
 # Ctrl-C (130) останавливает прогон. Ожидание не входит в время прогона.
-# без слов из hit_limit: агент печатает промпт в лог, иначе раннер примет его за новый лимит
-CONTINUE="Your session was interrupted. Continue the task where you left off."
 retry_min=${BENCH_RETRY_MIN:-15} max_resumes=${BENCH_MAX_RESUMES:-200}
 while (( KIT && code != 130 && resumes < max_resumes )) && { (( code != 0 )) || hit_limit }; do
   [[ $agent == codex ]] && SID=$(grep -m1 -oE '^session id: [0-9a-f-]+' $run/agent.log | cut -d' ' -f3)
   [[ -n $SID ]] || { print -- "neutral-run: не нашёл id сессии, продолжить нечего"; break }
   print -- "neutral-run: агент остановился (exit $code), $(date +%H:%M) жду $retry_min мин и продолжаю сессию $SID"
-  t0=$EPOCHSECONDS; sleep $(( retry_min * 60 )); waited=$(( waited + EPOCHSECONDS - t0 ))
+  t0=$EPOCHSECONDS; write_state $t0
+  sleep $(( retry_min * 60 )); waited=$(( waited + EPOCHSECONDS - t0 )); write_state
   resumes=$(( resumes + 1 )) RESUME=1
   run_agent "$CONTINUE"; code=$?
 done
-secs=$(( EPOCHSECONDS - start - waited ))
+# время прогона: прошлые отрезки (до паузы) плюс этот, без ожидания лимитов
+secs=$(( prev + EPOCHSECONDS - start - waited ))
+if (( KIT )); then
+  sed -i '' "s/^elapsed=.*/elapsed=$secs/" $run/run.meta
+  rm -f $run/run.state
+fi
 
 printf 'exit: %d\ntime: %d:%02d  (%d s, в Model Board писать %d/86400)\n' \
   $code $(( secs / 60 )) $(( secs % 60 )) $secs $secs
