@@ -20,7 +20,8 @@
 #   - навыки и хук Epic из tools/agent-kit/unreal-engine-skills
 #     (claude: --plugin-dir; codex: ~/.agents/skills + hooks.json);
 #   - веб-поиск у codex (--search; у claude он встроен).
-#   Результат B-* — папка проекта: она остаётся в $BENCH_RUNS, в репо ничего не копируется.
+#   Результат B-* — папка проекта: целиком остаётся в $BENCH_RUNS, а исходники без кэшей
+#   и без .app копируются в «Результаты моделей/<vendor/slug>/<prompt-id>/» (store_project).
 #   opencode для B-* не поддерживается.
 #
 # Переменные окружения:
@@ -204,6 +205,23 @@ run_agent() {   # промпт
   return ${pipestatus[1]}
 }
 
+# B-*: в репо идут исходники проекта, без кэшей Unreal и готового .app (его место в GitHub Release).
+# Tools/Art и похожие папки с исходными загрузками не копируем: модели обычно оставляют скрипт,
+# который их скачивает, а импортированные ассеты уже лежат в Content.
+STORE_EXCLUDES=(Binaries DerivedDataCache Intermediate Saved '*.app' Tools/Art .DS_Store
+  Build/Mac/FileOpenOrder 'Build/Mac/*.stamp' 'Build/Mac/*.PackageVersionCounter'
+  '*.xcworkspace' '*.xcodeproj' node_modules)
+store_project() {   # src dst
+  local src=$1 dst=$2
+  [[ -e $dst ]] && { print -- "store:   $dst уже есть, не перезаписываю"; return 1 }
+  mkdir -p $dst || return 1
+  rsync -a ${STORE_EXCLUDES/#/--exclude=} $src/ $dst/ || { print -- "store:   rsync упал"; return 1 }
+  print -- "store:   $(du -sh $dst | cut -f1) -> $dst"
+  local big=(${(f)"$(find $dst -type f -size +50M)"})
+  (( ${#big} )) && { print -- "store:   файлы больше 50 МБ (GitHub предупредит, от 100 МБ отклонит):"; print -l -- "  "$^big; }
+  return 0
+}
+
 # сессия кончилась из-за лимита подписки, а не потому что модель закончила
 hit_limit() {
   # узкие шаблоны: в отчёте об игре легко встретить «rate limit» или «limit reached»
@@ -242,6 +260,7 @@ tmp_after=(/private/tmp/*(N)); tmp_new=(${tmp_after:|tmp_before})
 if (( KIT )); then
   print -- "result:  папка проекта $work"
   pgrep -q UnrealEditor && print -- "         Unreal Editor ещё открыт: закрой его перед следующим прогоном"
+  store_project $work "$REPO/Результаты моделей/$dest/$pid"
   exit $code
 fi
 
