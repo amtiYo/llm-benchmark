@@ -264,10 +264,18 @@ if (( KIT )); then
   exit $code
 fi
 
+# модели часто пишут проект из нескольких файлов и собирают его в один html: тогда рядом
+# лежат шаблон и сборка. Берём самый большой файл: в сборке встроены библиотеки и код.
 htmls=(${(f)"$(find $work -name '*.html' -not -path '*/node_modules/*' 2>/dev/null)"})
-if (( ${#htmls} == 1 )); then
-  cp $htmls[1] $target && print -- "result:  ${htmls[1]} -> $target"
+htmls=(${htmls:#})
+if (( ${#htmls} )); then
+  best=(${(f)"$(ls -S -- $htmls | head -1)"})
+  cp $best $target && print -- "result:  $best -> $target"
+  (( ${#htmls} > 1 )) && { print -- "         html было ${#htmls}, взят самый большой, остальные:"; print -l -- "  "${^htmls:#$best}; }
+  # сборка должна работать одна: ссылки на соседние файлы потеряются при копировании
+  locals=(${(f)"$(grep -oiE '(src|href)="[^"#:]+\.(js|css|png|jpg|woff2?|ttf|json|glb|gltf|wav|mp3|ogg)"' $best | sort -u)"})
+  (( ${#locals} )) && { print -- "         ВНИМАНИЕ: в файле ссылки на локальные файлы, вне папки прогона они не откроются:"; print -l -- "  "$^locals; }
 else
-  print -- "result:  найдено ${#htmls} html, ничего не скопировано:"; print -l -- $htmls
+  print -- "result:  html не найден, ничего не скопировано"
 fi
 exit $code
