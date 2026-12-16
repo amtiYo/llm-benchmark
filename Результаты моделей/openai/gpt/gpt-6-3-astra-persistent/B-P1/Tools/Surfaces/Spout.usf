@@ -1,0 +1,110 @@
+// Tapered, wind-sheared participating volume. Distances use metres.
+OpacityOut=0.;
+float3 ray=-normalize(Eye);
+float3 p=V_Eye.rgb-V_Base.rgb;
+float ceiling=426.;
+float2 shear=V_Rake.xy / ceiling;
+float2 a=p.xy-shear*p.z;
+float2 b=ray.xy-shear*ray.z;
+// Intersect the widening envelope and the opaque scene. Its back faces
+// enclose the camera even when the viewer steps inside the spray.
+float nearT=.15;
+float farT=min(4200.,.01*SceneZ/max(.05,dot(V_Look.rgb,ray)));
+float iz=rcp(abs(ray.z)<.00001?.00001:ray.z);
+float2 zHit=(float2(-2.2,ceiling)-p.z)*iz;
+nearT=max(nearT,min(zHit.x,zHit.y));
+farT=min(farT,max(zHit.x,zHit.y));
+float w=37.+p.z*.35;
+float v=ray.z*.35;
+float A=dot(b,b)-v*v;
+float B=dot(a,b)-v*w;
+float D=B*B-A*(dot(a,a)-w*w);
+if(A>.00001)
+{
+    if(D<=.0)return float3(0.,0.,0.);
+    float edge=sqrt(D);
+    nearT=max(nearT,(-B-edge)/A);
+    farT=min(farT,(-B+edge)/A);
+}
+if(farT<=nearT||S_Gale<.004)return float3(0.,0.,0.);
+float distanceToBase=length(p);
+float quality=saturate(S_Fine*(.51+.49*smoothstep(69.,240.,distanceToBase)));
+int nSteps=(int)(8.+quality*15.);
+float invSteps=1./(float)nSteps;
+float span=(farT-nearT)*invSteps;
+float3 sun=normalize(V_Sun.rgb);
+float3 lightTint=lerp(float3(1.,.693,.504),float3(1.,.967,.918),smoothstep(.16,.44,sun.z));
+float forward=pow(saturate(dot(ray,sun)),6.);
+float jitter=frac(52.982*frac(dot(floor(Parameters.SvPosition.xy),float2(.06711056,.00583715))));
+float phase=S_Tide;
+float time=phase*.79;
+float jitterWeight=lerp(.18,.61,saturate(span*.08));
+float t=nearT+span*(.5+(jitter-.5)*jitterWeight);
+float trans=1.;
+float3 color=0.;
+float3 cool=float3(.041,.063,.096);
+float3 warm=float3(.597,.673,.726)*lightTint;
+float foot=smoothstep(.04,.81,S_Gale);
+[loop]
+for(int i=0;i<nSteps;++i)
+{
+    float3 q=p+ray*t;
+    float h=saturate(q.z/ceiling);
+    float h2=h*h;
+    float crown=h2*h2;
+    float lower=smoothstep(.0,.25,h);
+    float curve=3.+h*13.;
+    float2 drift=float2(sin(h*9.3+time*.37),cos(h*7.1+time*.26));
+    float2 funnel=q.xy-shear*q.z-drift*(curve*(.42+.58*lower));
+    float r=length(funnel);
+    float2 outward=funnel/max(r,.31);
+    // The thin tail spins faster than the cloud base and traces a lazy S.
+    float stem=6.9+11.1*sqrt(h)+7.3*h+64.*crown;
+    stem*=.83+.24*S_Gale+.1*sin(h*13.-time*.6);
+    float hood=exp2(-q.z*.145);
+    float broad=stem*1.76+hood*27.4+3.;
+    if(r<broad)
+    {
+        float swirl=-time*.72+h*8.2+1.14*sin(time*.27-h*3.1)+.46*r/max(6.,stem);
+        float s,c;
+        sincos(swirl,s,c);
+        float3 fluid=float3(funnel.x*c-funnel.y*s,funnel.x*s+funnel.y*c,q.z*.8-11.2*time);
+        float3 flow=fluid*.021+float3(.037*time,-time*.013,0.);
+        float4 cloud=T_Vortex.SampleLevel(T_VortexSampler,flow*.48,0.);
+        float4 shred=T_Vortex.SampleLevel(T_VortexSampler,flow*1.89+float3(.0,.16,.25),0.);
+        float bulk=cloud.r*.74+cloud.b*.37+shred.r*.29;
+        float skin=(bulk-.69)*.73+(shred.g-.5)*.24;
+        float distance=r/(stem*(.53+.47*S_Gale)+.1);
+        float body=1.-smoothstep(.32,1.22,distance-skin);
+        float column=smoothstep(.0,.21,h-(1.-foot)*.81+.16+skin*.23);
+        float fiber=saturate(1.-abs(distance-.92-skin*.46)*1.62);
+        float mist=fiber*fiber*smoothstep(.36,.79,cloud.a*.74+shred.r*.38);
+        float radial=dot(outward,float2(c,-s));
+        float jet=smoothstep(.71,.99,radial+skin*.46)*smoothstep(.42,.93,distance);
+        float tendril=1.-smoothstep(.03,.24,abs(distance-1.11-.35*skin));
+        mist+=jet*tendril*.95;
+        float density=(body*(.96+.31*skin)+mist*.67)*column;
+        density*=saturate(.64+.54*bulk-.35*shred.a);
+        float fog=hood*foot*(1.-smoothstep(3.,34.,r-skin*11.))*(.21+shred.r);
+        float extinction=(density*(.209-.126*lower)+fog*.131)*S_Gale;
+        extinction*=smoothstep(.017,.19,1.-h+skin*.16)*smoothstep(-2.,.76,q.z)*smoothstep(.0,5.,t);
+        float coverage=1.-exp2(-1.4427*max(.0,span*extinction));
+        float illumination=dot(outward,sun.xy)*.5+.5;
+        float depth=1.-smoothstep(.26,1.23,distance-skin*.56);
+        float wrap=saturate(.039+.865*illumination+skin*.56+mist*.23-.261*depth);
+        float condense=saturate(density*1.12-.13+.56*depth);
+        wrap*=1.-.44*condense;
+        float silver=smoothstep(.4,.96,illumination)*(.41+.59*forward)*smoothstep(.57,1.26,distance);
+        float3 radiance=lerp(cool,warm,wrap)+lightTint*(silver*.46+.074*forward+.049*shred.r);
+        radiance*=1.-.39*smoothstep(.56,.97,h);
+        radiance+=lerp(float3(.267,.309,.341),float3(.437,.511,.540),illumination)*min(1.,fog*1.84);
+        radiance+=S_Pulse*float3(.413,.604,.947)*(.53+.37*h+.26*bulk);
+        radiance=lerp(radiance,float3(.413,.487,.577),saturate((t-170.)*.00034));
+        color+=radiance*coverage*trans;
+        trans*=1.-coverage;
+        if(trans<.011)break;
+    }
+    t+=span;
+}
+OpacityOut=saturate(1.-trans);
+return color/max(.001,1.-trans)*(1.-.33*S_Haze);

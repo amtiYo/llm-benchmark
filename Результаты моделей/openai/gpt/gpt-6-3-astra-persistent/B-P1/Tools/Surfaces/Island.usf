@@ -1,0 +1,182 @@
+// UV0 is in meters. UV1 contains sand and rock weights. UV2 contains dirt and wetness.
+float2 p=UV0;
+float3 macro=Texture2DSample(T_Region,T_RegionSampler,p*.0097).rgb;
+float3 m2=Texture2DSample(T_Region,T_RegionSampler,p*.039).rgb;
+float2 turf=p*.36;
+float2 shore=p*.28;
+float2 trail=p*.38;
+float2 rot=float2(p.x*.876+p.y*.482,p.y*.876-p.x*.482);
+float2 cliff=rot*.141+macro.br*.95+m2.rg*.21;
+float cloud=Texture2DSample(T_Region,T_RegionSampler,p*.00126).b;
+float3 longRock=Texture2DSample(T_Stone,T_StoneSampler,p*.026+macro.br*.21).rgb;
+float3 a=Texture2DSample(T_Meadow,T_MeadowSampler,turf).rgb;
+float3 b=Texture2DSample(T_Sand,T_SandSampler,shore).rgb;
+float3 c=Texture2DSample(T_Trail,T_TrailSampler,trail).rgb;
+float3 d=Texture2DSample(T_Stone,T_StoneSampler,cliff).rgb;
+float3 na=Texture2DSample(T_MeadowN,T_MeadowNSampler,turf).rgb;
+float3 nb=Texture2DSample(T_SandN,T_SandNSampler,shore).rgb;
+float3 nc=Texture2DSample(T_TrailN,T_TrailNSampler,trail).rgb;
+float3 nd=Texture2DSample(T_StoneN,T_StoneNSampler,cliff).rgb;
+float h=macro.b*.22+m2.r*.28-.25;
+float beach=smoothstep(.04,.96,UV1.x+h+(nb.b-na.b)*.24);
+float rock=smoothstep(.05,.95,UV1.y+h+(nd.b-.5)*.26);
+float soil=smoothstep(.04,.96,UV2.x+(nc.b-.5)*.25+(m2.b-.5)*.27);
+float wet=saturate(UV2.y+(m2.r-.5)*.12);
+float dew=S_Wet*smoothstep(.04,.64,macro.b*.48+m2.r*.39+nc.b*.23);
+float pool=saturate(dew*smoothstep(.45,.7,m2.r+(nc.b-.5)*.21));
+float3 grass=a*lerp(float3(1.14,1.02,.92),float3(.81,1.03,.99),macro.g);
+grass=lerp(grass,float3(.149,.192,.082),.183);
+grass*=lerp(float3(.82,.93,.95),float3(1.22,1.10,1.04),smoothstep(.2,.8,m2.r));
+float3 sand=b*lerp(1.0,float3(.5,.53,.54),wet);
+float3 stone=lerp(d,longRock,.53)*lerp(float3(.65,.69,.76),float3(1.12,1.07,1.0),macro.r);
+float3 albedo=lerp(lerp(lerp(grass,stone,rock),sand,beach),c,soil);
+float3 N=lerp(lerp(lerp(na,nd,rock),nb,beach),nc,soil);
+// The per-island map is rasterized after towns and forests have been placed.
+// RG holds contact and projected shade. BA describes each oriented road ribbon.
+float4 localMask=Texture2DSampleLevel(DensityMap,DensityMapSampler,p/2304.+.5,0);
+float away=length(V_Eye.xy-p);
+float footprint=max(length(ddx(p)),length(ddy(p)));
+float csm=smoothstep(.57*S_Reach,.99*S_Reach,away)+smoothstep(.067,.23,footprint);
+float ao=saturate(localMask.r*.53);
+float shadow=localMask.g*saturate(csm);
+float3 shade=lerp(float3(1.,1.,1.),float3(.22,.31,.43),saturate(shadow*.93+ao));
+float fade=(m2.g-.5)*.117+(nc.b-.5)*.186;
+float pavement=smoothstep(.331,.537,localMask.a+fade*saturate((.54-localMask.a)*11.));
+float al=abs(localMask.b*2.-1.);
+float roadWidth=1.-smoothstep(.652,.897,al+.177*(m2.r-.5)+.13*(nc.b-.5));
+float shingle=smoothstep(.067,.27,localMask.a)*(1.-pavement)*roadWidth;
+pavement*=roadWidth;
+float tread=1.-smoothstep(.043,.144,abs(al-.29));
+float3 marl=lerp(c*1.37,b*.69,.51+.24*(macro.b-.5))*(1.07-.202*tread-.081*smoothstep(.42,.93,al));
+albedo=lerp(albedo,marl,shingle);
+N=lerp(N,nc,shingle);
+float2 sc=float2(.25,.5);
+float2 detailUV=p*.255;
+float4 asphalt=Texture2DSampleGrad(T_Detail,T_DetailSampler,(float2(3,1)+.02344+frac(detailUV)*.95312)*sc,ddx(detailUV)*sc,ddy(detailUV)*sc);
+float wear=saturate(.62+1.83*(asphalt.b-.5)+.17*macro.r);
+float3 paved=lerp(float3(.067,.064,.061),float3(.226,.211,.185),wear);
+float rut=(1.-smoothstep(.03,.113,abs(al-.4)))*.053;
+paved*=1.-rut-(m2.g-.31)*.21;
+float fracture=smoothstep(.49,.81,al+.25*(m2.r-.5)+.09*(nc.b-.5));
+paved=lerp(paved,marl,saturate(.49*fracture+.24*fracture*wear));
+float dash=smoothstep(.636,.754,localMask.a)*(1.-smoothstep(.011,.026+.48*footprint,al));
+float edge=1.-smoothstep(.008,.028+.37*footprint,abs(al-.637));
+float paint=saturate(max(edge,dash)*saturate((.54+.35*m2.b+(asphalt.b-.54)*2.6))*(1.-smoothstep(.10,.51,footprint)));
+paint*=smoothstep(.473,.519,localMask.a)*(1.-smoothstep(.083,.247,fwidth(localMask.b)));
+paved=lerp(paved,lerp(float3(.84,.799,.69),float3(.971,.696,.202),dash),paint);
+float pavedWeight=saturate(pavement*smoothstep(.19,.62,Tint.r));
+albedo=lerp(albedo,paved,pavedWeight);
+N=lerp(N,asphalt.rgb,pavedWeight);
+// Island airstrip, aligned to the selected site's heading. These marks share
+// the deformable ground so a crater can take the paint and tarmac with it.
+float2 airport=p-V_Runway.xy;
+[branch] if(dot(airport,airport)<5184.)
+{
+    float2 runwayAxis=float2(cos(V_Runway.z),sin(V_Runway.z));
+    float2 xy=float2(dot(airport,runwayAxis),dot(airport,float2(-runwayAxis.y,runwayAxis.x)));
+    float2 u=abs(xy);
+    float aa=clamp(.72*footprint,.011,.44);
+    float strip=1.-smoothstep(-.32,.37,max(u.x-60.3,u.y-6.46)+.41*(m2.g-.5)+.1*(nc.b-.5));
+    float padSize=max(abs(xy.x+1.)-9.,abs(xy.y+21.)-9.8);
+    float apron=1.-smoothstep(-.58,.81,min(padSize,max(u.x-48.,abs(xy.y-1.6)-14.8))+(macro.r-.5)*.57);
+    float2 joint=abs(frac(xy/4.29+.5)-.5)*4.29;
+    float seam=(1.-smoothstep(.0,.046+aa,min(joint.x,joint.y)))*(.23+.47*(1.-saturate(footprint*4.)));
+    float seeded=frac(sin(dot(floor(xy/4.29),float2(23.3,39.1)))*832.28);
+    float3 cement=lerp(float3(.347,.334,.298),float3(.254,.261,.238),seeded);
+    cement*=(.73+.26*wear+.23*m2.g)*(1.-seam*.63);
+    float2 helix=xy+float2(1.,21.);
+    float ring=abs(length(helix)-6.4)-.13;
+    float letter=min(max(abs(abs(helix.x)-1.47)-.36,abs(helix.y)-2.87),max(abs(helix.x)-1.47,abs(helix.y)-.36));
+    float helipad=1.-smoothstep(-aa,aa,min(ring,letter));
+    float taxiline=min(abs(xy.x+29.),abs(xy.x-1.))-.081;
+    float taxi=(1.-smoothstep(-aa,aa,taxiline))*smoothstep(5.,6.1,xy.y);
+    float weather=saturate(.6+.31*m2.b+(asphalt.b-.49)*2.21);
+    cement=lerp(cement,float3(.94,.655,.146),taxi*weather);
+    cement=lerp(cement,float3(.92,.916,.852),helipad*weather);
+    albedo=lerp(albedo,cement,apron);
+    float2 endcap=xy*(xy.x>0.?-1.:1.);
+    float flank=abs(u.y-5.73)-.084;
+    float dashline=max(u.y-.152,max(u.x-40.,abs(frac((xy.x+5.)*.1)-.5)*10.-2.97));
+    float keys=max(abs(frac((u.y+.61)/1.22)-.5)*1.22-.345,max(abs(u.x-53.92)-2.79,max(.79-u.y,u.y-5.29)));
+    float bright=1.-smoothstep(-aa,aa,min(flank,min(keys,dashline)));
+    // Reciprocal threshold numbers use simple painted stencil strokes.
+    int heading=(int)floor(frac(V_Runway.z*.15915494+(xy.x>0.?.5:.0))*36.+.5);
+    heading=heading==0?36:heading;
+    int digit=endcap.y<0.?heading/10:heading%10;
+    float dx=endcap.y+(endcap.y<0.?1.38:-1.38);
+    float dy=endcap.x+46.35;
+    float topBar=max(abs(dx)-.835,abs(dy-1.64)-.165);
+    float crossBar=max(abs(dx)-.835,abs(dy)-.15);
+    float lowBar=max(abs(dx)-.835,abs(dy+1.64)-.165);
+    float upperLeft=max(abs(dx+.817)-.175,abs(dy-.814)-.776);
+    float upperRight=max(abs(dx-.817)-.175,abs(dy-.814)-.776);
+    float lowerLeft=max(abs(dx+.817)-.175,abs(dy+.814)-.776);
+    float lowerRight=max(abs(dx-.817)-.175,abs(dy+.814)-.776);
+    int bars=digit==0?63:digit==1?6:digit==2?91:digit==3?79:digit==4?102:digit==5?109:digit==6?125:digit==7?7:digit==8?127:111;
+    float mark=min(min((bars&1)?topBar:9.,(bars&2)?upperRight:9.),min((bars&4)?lowerRight:9.,(bars&8)?lowBar:9.));
+    mark=min(mark,min((bars&16)?lowerLeft:9.,min((bars&32)?upperLeft:9.,(bars&64)?crossBar:9.)));
+    bright=max(bright,1.-smoothstep(-aa,aa,mark));
+    float tyre=(1.-smoothstep(.06,.68,abs(u.y-1.49)+(asphalt.b-.51)*.67))*smoothstep(-.33,.89,m2.b);
+    float3 tarmac=lerp(float3(.065,.067,.067),float3(.159,.153,.144),wear)*(.77+.3*macro.b+.084*m2.r);
+    tarmac=lerp(tarmac,float3(.91,.934,.898),bright*weather);
+    albedo=lerp(albedo,tarmac*(1.-tyre*.54),strip);
+    N=lerp(N,asphalt.rgb,max(apron,strip));
+    pavement=max(max(apron,strip),pavement);
+}
+// Charring and exposed earth replace the original surface throughout
+// a blast. Keep both the albedo and normal detail on the new contour.
+float dust=Alpha+(nc.b-.48)*.24+(m2.r-.53)*.21;
+float blasted=smoothstep(.02,.31,dust)*smoothstep(.0,.12,Alpha);
+float clinker=smoothstep(.12,.84,dust);
+float3 substrate=lerp(c*.71+d*.23,d*.41+c*.16,clinker);
+albedo=lerp(albedo,substrate*(1.16+.42*m2.g),blasted);
+N=lerp(N,lerp(nc,nd,.39),blasted);
+pavement*=1.-blasted;
+float2 slope=(N.xy-.5)*1.47;
+slope*=1.-saturate(footprint*.42)*.59;
+NormalOut=normalize(float3(slope*(1.-pool*.62),1.0));
+RoughOut=clamp(.85-.52*wet+(N.z-.5)*.18-.119*pavement,.15,1.0);
+RoughOut=lerp(RoughOut,.125+.08*macro.r,saturate(dew*.52+pool*.61));
+SpecOut=.28+.13*wet+dew*.12;
+albedo*=lerp(float3(1.,1.,1.),float3(.48,.53,.58),dew);
+float3 bounce=lerp(float3(.64,.69,.79),float3(1.13,1.09,1.03),smoothstep(.25,.81,cloud));
+float3 color=albedo*Tint.rgb*(.54+.6*macro.r+.31*m2.g)*bounce*shade;
+float depth=-PositionCM.z*.01;
+// Incoming wash crosses the mean waterline onto sand, then leaves a
+// glistening film. Coarser rocky slopes retain only the damp edge.
+[branch] if(abs(depth)<.69 && V_Eye.z>.0)
+{
+    float height=-depth;
+    float2 run=p*float2(.21,.17);
+    float waveZ=sin(dot(p,float2(.38,.17))+S_Tide*1.52)*.103+sin(dot(p,float2(.41,-.49))+S_Tide*2.09)*.058;
+    float crest=.5+.5*sin(dot(p,float2(.083,.052))+S_Tide*1.61+macro.g*2.8);
+    float pulse=smoothstep(.04,.96,crest);
+    float2 drift=Texture2DSampleLevel(T_Region,T_RegionSampler,p*.038+float2(.013,.023)*S_Tide,.93).rg;
+    float join=waveZ*.39+.041+(.113+.072*drift.r)*pulse+.056*(m2.g-.5)+.063*(nb.b-.5);
+    float border=height-join;
+    float arrival=smoothstep(-.075,.035,border)*(1.-smoothstep(.0,.051,border));
+    float bubbles=Texture2DSampleLevel(T_Region,T_RegionSampler,run+drift*.116+float2(.003,.012)*S_Tide,.6).a;
+    float body=(1.-smoothstep(-.008,.027,border))*smoothstep(-.28,-.04,height);
+    float wash=saturate(.51+.57*beach-.52*rock)*saturate(.77+drift.g*.39);
+    float fringe=saturate((.27+1.4*bubbles)*arrival+body*bubbles*.76)*wash;
+    float veil=(1.-smoothstep(.071,.231,border))*(1.-smoothstep(.27,.58,height));
+    float varnish=saturate(veil*.84*wash+.42*body);
+    color=lerp(color,color*float3(.54,.65,.68)+float3(.009,.051,.056),varnish);
+    color=lerp(color,float3(.62,.838,.844)*shade,fringe);
+    RoughOut=lerp(RoughOut,.125+.48*fringe,varnish);
+    NormalOut=normalize(lerp(NormalOut,float3(.05*(drift-.5),1.),body*.86));
+    SpecOut=lerp(SpecOut,.52,varnish*(1.-fringe));
+}
+[branch] if(depth>.065 && V_Eye.z<.26)
+{
+    RoughOut=.81;SpecOut=.056;
+    float2 swell=Texture2DSampleLevel(T_Region,T_RegionSampler,p*.084+S_Tide*float2(.0135,.0151),1.6).rg-.5;
+    float2 sunUV=(p+swell*.39)*.071;
+    float2 crossed=float2(-sunUV.y*.65-.72*sunUV.x,sunUV.x*.65-sunUV.y*.72);
+    float c1=Texture2DSampleLevel(T_Region,T_RegionSampler,sunUV+S_Tide*float2(.0046,.011),1.12).a;
+    float c2=Texture2DSampleLevel(T_Region,T_RegionSampler,crossed*1.17+S_Tide*float2(.005,-.0046),1.23).a;
+    float shine=pow(saturate(c1*.77+c2*.83-.22),2.1)*2.87;
+    float3 filterLight=lerp(float3(.79,1.14,1.13),float3(.28,.65,.86),smoothstep(.2,21.,depth));
+    color=lerp(color,(color+.019)*filterLight*(.86+shine),smoothstep(.07,.6,depth));
+}
+return color;

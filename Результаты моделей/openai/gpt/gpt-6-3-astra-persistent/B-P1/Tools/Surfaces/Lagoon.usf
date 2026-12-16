@@ -1,0 +1,182 @@
+// Three independent ocean spectra, a world-space shoal film and angular sky reflection.
+float2 p=UV0+V_Hub.xy;
+float3 region=Texture2DSample(T_Veil,T_VeilSampler,p*.00172).rgb;
+float2 drift=Texture2DSample(T_Veil,T_VeilSampler,p*.00081).rg-.5;
+float clouds=saturate(.38+region.r*.76+drift.x*.38);
+float2 organic=21.*drift+4.*(region.rg-.5);
+float2 q=p+organic;
+// The same elevation samples that shape the ground. A shell breaching
+// the beach can create a new pool without rebuilding the ocean.
+float4 bed=Texture2DSampleLevel(DepthMap,DepthMapSampler,(p/2.25+512.5)/1025.,0);
+float depth=max(0.,bed.r);
+float2 patchUV=(p-V_Field.xy)/102.4+.5/256.;
+float2 boundary=abs(patchUV-.5);
+float field=V_Field.z*(1.-smoothstep(.355,.492,max(boundary.x,boundary.y)));
+float4 motion=Texture2DSampleLevel(MotionMap,MotionMapSampler,patchUV,0);
+float2 waves=(motion.rg*255.-128.)*.00233*field;
+float churn=motion.b*field;
+float t=S_Tide;
+float px=max(length(ddx(p)),length(ddy(p)));
+float farOcean=smoothstep(.3,5.9,px);
+float2 dir0=float2(p.x*.91+p.y*.34,p.y*.91-p.x*.34);
+float4 small=Texture2DSample(T_Ripple,T_RippleSampler,dir0*.063+float2(-.017,.009)*t);
+float4 med=Texture2DSample(T_Ripple,T_RippleSampler,(p.yx+organic.yx*.46)*.0137+float2(.0046,.0091)*t);
+float4 swell=Texture2DSample(T_Ripple,T_RippleSampler,q*.0039+float2(-.004,-.001)*t);
+float4 surge=Texture2DSample(T_Ripple,T_RippleSampler,float2(.67*dir0.x-.74*dir0.y,.74*dir0.x+.67*dir0.y)*.00186+float2(.003,.0004)*t);
+float2 slope=(small.rg-.5)*.49+(med.gr-.5)*.71+(swell.rg-.5)*.73+(surge.gr-.5)*.43;
+float nearW=1.-smoothstep(.05,.71,px);
+slope-=cos(dot(p,float2(.38,.17))+t*1.52+organic.x*.12)*float2(.033,.014)*nearW;
+slope-=cos(dot(p,float2(.41,-.49))+t*2.09+organic.y*.14)*float2(.019,-.024)*nearW;
+slope*=lerp(.48,1.19,clouds)*lerp(1.,.4,farOcean);
+float crest=.46*med.b+.16*small.b+.38*swell.b;
+float breakers=smoothstep(.661,.81,crest);
+float froth=med.a*.69+small.a*.56+swell.a*.25;
+slope+=waves*1.38;
+float waveZ=sin(dot(p,float2(.38,.17))+t*1.52)*.103+sin(dot(p,float2(.41,-.49))+t*2.09)*.058;
+float waterline=(depth+waveZ*saturate(.34+.23*depth)+.22*(med.b-.5)+.31*(swell.b-.5));
+float curl=sin(waterline*4.9-t*1.55+p.x*.027+region.r*3.0)*.5+.5;
+float foam=saturate(1.11-smoothstep(.05,.47,waterline)+.93*curl*(1-smoothstep(.28,1.62,waterline)));
+float wash=.57*pow(saturate(curl),3.)*smoothstep(.22,.74,waterline)*(1.-smoothstep(.92,2.44,waterline));
+float cut=bed.g;
+foam=saturate((.104+froth*.86)*foam+breakers*(froth+.25)*.64+wash);
+foam*=1.-.84*cut;
+float whitewater=saturate(churn*(.41+1.6*small.a+.83*med.a)+length(waves)*.094);
+foam=saturate(foam+whitewater);
+// Occlusion and disturbed foam where pilings and ship hulls meet the water.
+float4 occluder=Texture2DSampleLevel(DensityMap,DensityMapSampler,(p+.49*slope)/2304.+.5,0);
+float footprint=1.-smoothstep(1120.,1152.,max(abs(p.x),abs(p.y)));
+float body=occluder.r*footprint;
+float cast=occluder.g*footprint;
+float surf=saturate(body*1.72)*(1.-smoothstep(.68,.94,body));
+foam=saturate(foam+surf*saturate(froth*2.7+.34*curl-.26));
+// Derive the track of a turning pair of hulls directly from the
+// instantaneous tangent and curvature. The two trails remain in the
+// water behind the stern instead of sliding across it as the ship turns.
+float2 shipDelta=p-V_Hull.xy;
+if(abs(V_Wash.x)>.00001 && dot(shipDelta,shipDelta)<280.*280.)
+{
+    float2 axis=float2(cos(V_Hull.z),sin(V_Hull.z));
+    float2 abeam=float2(-axis.y,axis.x);
+    float2 ship=float2(dot(shipDelta,axis),dot(shipDelta,abeam));
+    float x=ship.x;
+    float y=abs(ship.y);
+    float span=1.-smoothstep(42.,52.,abs(x));
+    float plate=1.-smoothstep(2.4,4.2,abs(y-12.6));
+    float shadow=span*max(plate*.76,(1.-smoothstep(13.,18.,y))*.38);
+    cast=max(cast,shadow);
+    float speed=smoothstep(.0,14.4,V_Wash.y)*saturate(V_Wash.z/5.4);
+    float2 warp=(med.gr-.5)*2.5+(swell.gb-.5)*5.8+(small.gb-.5)*.81;
+    float dx=x+warp.x;
+    float lateral=abs(ship.y+warp.y*.74);
+    float prow=50.4-dx;
+    float bearing=abs(lateral-12.62);
+    float rim=1.-smoothstep(1.17,4.12,bearing);
+    float lip=(1.-smoothstep(1.,2.83,abs(bearing-2.37)))*span;
+    float contact=lip*saturate(froth*2.35-.57+speed*.33)*.41;
+    float nose=(1.-smoothstep(.0,16.,abs(prow-3.)))*rim;
+    float edge=lateral-12.9-max(prow,.0)*.215;
+    float fan=1.-smoothstep(.29,1.77+max(.0,prow)*.023,abs(edge));
+    float bowTrail=fan*smoothstep(-1.,3.,prow)*(1.-smoothstep(4.,99.,prow));
+    float wavelet=sin(edge*1.63-.096*prow+.68*warp.x)*.5+.5;
+    float teeth=wavelet*wavelet*(1.-smoothstep(1.,11.,abs(edge+2.86)))*.36;
+    float bow=teeth*smoothstep(3.,16.,prow)*(1.-smoothstep(21.,124.,prow))+bowTrail*.94+nose*1.24;
+    float curve=V_Wash.x;
+    float2 localArc=float2(x*curve,1.-ship.y*curve);
+    float radial=(2.*ship.y-dot(ship,ship)*curve)/(1.+length(localArc));
+    float lag=-48.79-x/max(.63,localArc.y);
+    float back=lag+warp.x;
+    float fade=smoothstep(-6.,1.,back)*(1.-smoothstep(34.,191.,back));
+    fade*=smoothstep(-2.,12.,V_Wash.y-back)*smoothstep(-16.,.2,V_Wash.z+back*.078);
+    float stream=abs(radial+1190.*curve+warp.y*(1.+saturate(back*.019)*2.1));
+    float channel=abs(stream-12.64);
+    float width=3.12+max(.0,back)*.112;
+    float churned=1.-smoothstep(.3*width,width*1.36,channel);
+    float spiral=.63+.31*sin(stream*1.3+back*.39+.86*t+warp.x);
+    float crosswave=abs(stream-13.77-back*.268);
+    float jet=(churned*spiral*1.33+.36*(1.-smoothstep(.43,width*.95,crosswave)))*fade;
+    float lace=saturate(.089+froth*1.54+crest*.37);
+    float waterJet=jet*saturate(lace*1.58-.24);
+    float frothy=contact+(speed*bow+waterJet)*saturate(.18+froth*1.73+.61*(crest-.42));
+    foam=saturate(foam+frothy);
+    float2 normalWake=abeam*sign(ship.y)*cos(edge*1.51)*bow+axis*cos(channel*1.83+t)*jet;
+    slope+=normalWake*.212*speed+(small.gr-.5)*frothy*.81;
+}
+float2 offset=p-V_Gale.xy;
+float vortexR=length(offset);
+if(V_Gale.z>.001 && vortexR<89.)
+{
+    float2 radial=offset/max(.01,vortexR);
+    float2 tangential=float2(-radial.y,radial.x);
+    float2 torn=(med.gb-.5)*8.+(swell.rg-.5)*12.;
+    float radius=length(offset+torn);
+    float halo=1.-smoothstep(8.,79.,radius);
+    float whirl=sin(.426*radius-t*2.9+dot(radial,float2(.3,2.4))+region.r*5.);
+    float curlWave=sin(.814*vortexR-t*3.1+dot(radial,float2(2.31,.84)));
+    float whiteBand=smoothstep(.24,1.,whirl*.52+curlWave*.29+froth*.86);
+    float churned=(1.-smoothstep(9.,31.,radius))*.62+whiteBand*.79+froth*.46;
+    foam=saturate(foam+V_Gale.z*halo*churned);
+    slope+=halo*V_Gale.z*((whirl*.22+curlWave*.12)*radial+tangential*.17);
+}
+foam*=1.-farOcean;
+float3 n=normalize(float3(slope*(1.0-.45*foam),1));
+float3 e=normalize(Eye);
+float3 refl=reflect(-e,n);
+float3 sun=normalize(V_Sun.rgb);
+float nDotV=saturate(dot(e,n));
+float fresnel=.035+.94*pow(1-nDotV,4.5);
+float3 clear=float3(.065,.345,.278);
+float3 lagoon=float3(.004,.158,.171);
+float3 blue=float3(.003,.045,.086);
+float3 deep=float3(.002,.014,.036);
+float3 scatter=lerp(clear,lagoon,smoothstep(.23,4.73,depth));
+scatter=lerp(scatter,blue,smoothstep(2.5,15.1,depth+region.b*1.7));
+scatter=lerp(scatter,deep,smoothstep(9.0,31.0,depth));
+scatter*=.43+.47*region.r+.21*swell.b+.144*med.b+.15*surge.b;
+float lon=(atan2(refl.y,refl.x)-atan2(sun.y,sun.x))*.15915494+V_Exposure.r;
+float lat=saturate(asin(abs(refl.z))*.63661977);
+float solar=asin(sun.z)*.63661977;
+float h0=lat<solar?lat*V_Exposure.g/solar : V_Exposure.g+(lat-solar)*(1.-V_Exposure.g)/(1.-solar);
+float3 horizon=Texture2DSampleLevel(T_Clouds,T_CloudsSampler,float2(lon,saturate(.997-h0)),4.4).rgb;
+horizon=min(2.6,(exp2(horizon*6.0)-1.0)*.22);
+horizon=lerp(horizon,float3(.128,.206,.294)*(.9+.49*drift.r),smoothstep(.1,.96,S_Haze));
+float3 white=lerp(float3(.47,.67,.68),float3(.81,.9,.91),foam);
+scatter*=.54+.57*clouds;
+scatter=lerp(scatter,float3(.056,.196,.157)*(.84+.41*med.r),cut*.63);
+scatter=lerp(scatter,float3(.126,.417,.437),.38*churn);
+float glint=pow(saturate(dot(refl,sun)),lerp(1740.,136.,farOcean));
+float3 dim=lerp(float3(1.,1.,1.),float3(.22,.31,.38),saturate(cast*.79+body*.87));
+float3 image=Texture2DSampleLevel(DensityMap,DensityMapSampler,(p+refl.xy*(2.5+3.1*pow(nDotV,2.))+slope*1.35)/2304.+.5,0).rgb;
+float block=saturate(.77*image.r+.37*image.g)*footprint;
+horizon=lerp(horizon,float3(.036,.054,.062),block);
+GlowOut=(horizon*fresnel+min(.21,scatter)*.34+glint*lerp(float3(1,.9,.7),float3(1.6,.59,.26),V_Exposure.b)*2.1*(1.-.91*S_Haze))*(1.0-foam)*dim;
+NormalOut=n;
+RoughOut=lerp(.176+.067*farOcean,.52,foam);
+SpecOut=lerp(.43,.16,foam);
+float3 result=lerp(scatter*(1.-fresnel),white,foam)*dim;
+// The water volume transmits and refracts the actual seafloor. Foam,
+// suspended silt and distant water contribute an opaque surface layer.
+float angleWeight=.23+.53*smoothstep(.15,.83,1.-nDotV);
+float film=lerp(.071,.43,smoothstep(.03,6.,depth));
+film=lerp(film,.87,smoothstep(5.,29.,depth));
+float layer=max(film,angleWeight*smoothstep(.02,1.8,depth));
+OpacityOut=lerp(1.,saturate(layer+(1.-layer)*foam+.19*churn),S_Optics);
+GlowOut*=lerp(1.,.51+.44*layer,S_Optics);
+// The underside has a bright refracted window and internal reflection at
+// grazing angles. Keep the wave distortion continuous at the surface.
+if(Parameters.TwoSidedSign<0.)
+{
+    OpacityOut=1.;
+    float3 viewUp=normalize(-e);
+    float cosTheta=dot(viewUp,n);
+    float window=smoothstep(.633,.708,cosTheta);
+    float3 intoSky=refract(-e,-n,1.332);
+    float source=pow(saturate(dot(intoSky,sun)),98.);
+    float3 transmitted=float3(.27,.76,.92)*(.73+.32*small.b+.48*med.b);
+    transmitted+=float3(2.48,2.52,2.23)*source;
+    float3 reflected=lerp(float3(.018,.19,.207),float3(.035,.36,.35),nearW*small.b);
+    reflected*=.58+.76*med.b+.29*swell.b;
+    GlowOut=lerp(reflected,transmitted,window)*(.93-.52*S_Haze)*dim;
+    GlowOut=lerp(GlowOut,float3(.48,.69,.76),foam*.94);
+    result=float3(.015,.074,.076);RoughOut=.39;SpecOut=.07;
+}
+return result;
