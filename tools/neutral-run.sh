@@ -414,6 +414,9 @@ work=$run/game home=$run/home
 mkdir -p $work $home/.claude $home/.codex $home/.cursor $home/.local/share/opencode $home/tmp
 [[ $agent == grok-build ]] && { grok_token > /dev/null || exit 1; setup_grok_build $home }
 [[ $agent == vibe ]] && setup_vibe $home
+# vibe ищет проектный .vibe/config.toml от папки игры вверх до корня; пустой файл в папке
+# прогона обрывает поиск раньше закрытых песочницей ~/bench-runs и ~/.vibe
+[[ $agent == vibe ]] && { mkdir -p $run/.vibe; [[ -f $run/.vibe/config.toml ]] || : > $run/.vibe/config.toml }
 # в свежий HOME — только ссылки на доступы из профиля
 link_cred() { [[ -e $1 && ! -L $2 ]] && ln -s $1 $2 }
 link_cred $PROFILES/opencode/.local/share/opencode/auth.json $home/.local/share/opencode/auth.json
@@ -439,11 +442,42 @@ else
   (( KIT )) && [[ $agent == vibe ]] && print -- "cli=$(vibe --version 2>/dev/null)" >> $run/run.meta
 fi
 
+# Песочница (sandbox-exec) для агента и всего, что он запускает: подменённый HOME не мешает
+# ходить по абсолютным путям, и 2026-12-16 Mistral через 3 минуты полез в ~/bench-runs.
+# Закрыты чужие прогоны и архивы, репо с результатами, доступы других агентов, сессии и память
+# агентов на этом Mac (там обсуждаются другие прогоны) и личные папки. Открыты папка прогона,
+# tools (мост MCP, навыки), Blender MCP и доступ своего агента. Unreal, Blender и кэши движка не трогаем.
+sandbox_profile() {
+  local -a deny=($HOME/bench-runs $HOME/Dev $PROFILES $HOME/.claude $HOME/.codex $HOME/.cursor
+    $HOME/.vibe $HOME/.t3 $HOME/.grok $HOME/.local/share/opencode $HOME/.config/opencode
+    $HOME/Pictures $HOME/Documents $HOME/Desktop $HOME/Downloads /private/tmp/claude-501)
+  # свой профиль на запись: codex обновляет в нём токен (auth.json — ссылка из HOME прогона)
+  local -a rw=(${run:A} $PROFILES/$agent) ro=($SCRIPT_DIR ${BLENDER_MCP:A})
+  local p
+  print -rn -- "(version 1)(allow default)(deny file-read* file-write*"
+  for p in $deny; do print -rn -- " (subpath \"$p\")"; done
+  print -rn -- ")(allow file-read* file-write*"
+  for p in $rw; do print -rn -- " (subpath \"$p\")"; done
+  print -rn -- ")(allow file-read*"
+  for p in $ro; do print -rn -- " (subpath \"$p\")"; done
+  # realpath делает lstat каждой папки на пути: родителям открытых путей разрешён только
+  # stat самой папки (literal), без списка содержимого
+  local -aU up=()
+  for p in $rw $ro; do
+    p=${p:h}
+    while [[ $p != / ]]; do up+=($p); p=${p:h}; done
+  done
+  print -rn -- ")(allow file-read-metadata"
+  for p in $up; do print -rn -- " (literal \"$p\")"; done
+  print -rn -- ")"
+}
+SANDBOX=$(sandbox_profile)
+
 # агент целиком: env -- команда промпт; лог дописывается
 run_agent() {   # промпт
   local -a spec=("${(@f)$(agent_cmd $agent $model $effort $run)}")
   local i=${spec[(i)--]}
-  ( cd $work && env -i $env ${spec[1,i-1]} ${spec[i+1,-1]} "$1" < /dev/null ) 2>&1 | tee -a $run/agent.log
+  ( cd $work && env -i $env ${spec[1,i-1]} sandbox-exec -p "$SANDBOX" ${spec[i+1,-1]} "$1" < /dev/null ) 2>&1 | tee -a $run/agent.log
   return ${pipestatus[1]}
 }
 
