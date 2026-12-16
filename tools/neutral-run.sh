@@ -7,14 +7,17 @@
 #   Claude Code: токен подписки из `claude setup-token` положить в $BENCH_PROFILES/claude/oauth-token (chmod 600)
 #   Grok Build (бывший Cursor, CLI cursor-agent): login входит по подписке через браузер и кладёт токен
 #   из связки ключей в $BENCH_PROFILES/grok-build/auth-token; токен живёт ~60 дней, потом войти снова
+#   Mistral Vibe (CLI vibe, `uv tool install mistral-vibe`): login берёт ключ подписки Vibe, который
+#   Vibe сам положил в связку при входе через Le Chat, в $BENCH_PROFILES/vibe/api-key
 #
 #   tools/neutral-run.sh <agent> <model> <effort> <vendor/slug> [prompt-id]
-#       agent:  opencode | claude | codex | grok-build
+#       agent:  opencode | claude | codex | grok-build | vibe
 #       model:  как его понимает агент (opencode/muse-ember-1.1-free, claude-opus-5-5, gpt-6.1-sol, grok-4.7)
 #       effort: уровень из каталога модели; без суффикса в названии строки = максимальный;
 #               "-" для opencode, если у модели нет уровней (только вкл/выкл рассуждений);
 #               grok-build: суффикс id из `cursor-agent models` (grok-4.7 xhigh -> grok-4.7-xhigh),
 #               "-" если у модели уровней нет (composer-2.5)
+#               vibe: id из каталога Vibe и --thinking (mistral-large-4-0 high), "-" без рассуждений
 #       vendor/slug: куда положить результат, относительно «Результаты моделей» (meta/muse-ember-1-1)
 #       prompt-id: файл в tools/prompts, по умолчанию A-P3
 #
@@ -23,10 +26,13 @@
 #   - Blender MCP (blender.org lab), в том числе инструменты *_for_cli без открытого Blender;
 #   - навыки и хук Epic из tools/agent-kit/unreal-engine-skills
 #     (claude: --plugin-dir; codex: ~/.agents/skills + hooks.json;
-#      grok-build: --plugin-dir для навыков, хук через agent-kit/grok-build-session-hook.sh);
-#   - веб-поиск у codex (--search; у claude и grok-build он встроен).
+#      grok-build: --plugin-dir для навыков, хук через agent-kit/grok-build-session-hook.sh;
+#      vibe: skill_paths, хука нет — он срабатывает только при уже существующем .uproject);
+#   - веб-поиск у codex (--search; у claude, grok-build и vibe он встроен).
 #   grok-build: плагины аккаунта (GitHub, Gmail, Drive, Calendar, X) в прогон не попадают —
 #   их кэш в HOME прогона пустой и только для чтения. Связка ключей у прогона своя, пустая.
+#   vibe: коннекторы и плагины аккаунта Le Chat выключены, свой VIBE_HOME; вопросы пользователю
+#   (ask_user_question) выключены, как в claude -p. Токены и стоимость — в <папка>/vibe-export.
 #   Результат B-* — папка проекта: целиком остаётся в $BENCH_RUNS, а исходники без кэшей
 #   и без .app копируются в «Результаты моделей/<vendor/slug>/<prompt-id>/» (store_project).
 #   opencode для B-* не поддерживается.
@@ -123,6 +129,77 @@ JSON
   cat > $home/.cursor/hooks.json <<JSON
 {"version": 1, "hooks": {"sessionStart": [{"command": "bash '$SCRIPT_DIR/agent-kit/grok-build-session-hook.sh' '$KIT_DIR/hooks/unreal-context.sh'"}]}}
 JSON
+  # vibe: навыки он сам берёт из ~/.agents/skills, но отвергает описание длиннее 1024 символов
+  # (create-toolset, unreal-skill) — в копии прогона описание обрезается, текст навыка тот же.
+  # Те же серверы дописываются после ключей верхнего уровня.
+  if [[ -f $home/.vibe/config.toml ]]; then
+    python3 -I - $home/.agents/skills <<'PY' || die "не обрезались описания навыков для vibe"
+import pathlib, re, sys
+for p in pathlib.Path(sys.argv[1]).glob('*/SKILL.md'):
+    s = p.read_text()
+    m = re.match(r'(---\n.*?^description:\s*)(.+?)(\n[a-z_-]+:|\n---)', s, re.S | re.M)
+    if not m:
+        continue
+    d = m.group(2).strip()
+    q = d[:1] if d[:1] in '"\'' else ''
+    body = d[1:-1] if q and d.endswith(q) else d
+    if len(body) > 1024:
+        body = body[:1020].rstrip() + '...'
+        s = s[:m.start(2)] + (q + body + q if q else body) + s[m.end(2):]
+        p.write_text(s)
+PY
+    cat >> $home/.vibe/config.toml <<TOML
+
+[[mcp_servers]]
+name = "unreal-mcp"
+transport = "stdio"
+command = "/usr/bin/python3"
+args = ["$BRIDGE"]
+
+[[mcp_servers]]
+name = "blender"
+transport = "stdio"
+command = "$UV_BIN"
+args = ["run", "--project", "$BLENDER_MCP", "blender-mcp"]
+startup_timeout_sec = 60
+env = { BLENDER_PATH = "$BLENDER_BIN" }
+TOML
+  fi
+}
+
+# vibe: свой VIBE_HOME без плагинов аккаунта Le Chat, всё одобряется без вопросов.
+# Веб-поиск у Vibe — встроенный коннектор аккаунта рядом с Gmail, GitHub, Drive и прочими:
+# коннекторы включены, но каждый, кроме web_search, выключен по имени: список из кэша
+# настоящего ~/.vibe плюс известные на 2026-12-16. Новый коннектор аккаунта сюда не попадёт —
+# после старта проверить в логе, что инструментов gmail., github_app. и т.п. нет.
+VIBE_CONNECTORS=(atlassian notion box stripe linear slack github_app outlook_calendar gmail outlook
+  google_calendar sharepoint_mcp bigquery google_drive_mcp teams)
+setup_vibe() {
+  local home=$1 c
+  mkdir -p $home/.vibe
+  [[ -f $home/.vibe/config.toml ]] && return
+  local -a names=($VIBE_CONNECTORS ${(f)"$(python3 -I - <<'PY' 2>/dev/null
+import json, os
+d = json.load(open(os.path.expanduser('~/.vibe/connector_bootstrap_cache.json')))
+for v in d.values():
+    for c in v.get('payload', {}).get('connectors', []):
+        print(c['name'])
+PY
+)"})
+  names=(${(u)names:#web_search})
+  cat > $home/.vibe/config.toml <<'TOML'
+enable_connectors = true
+experimental_enable_remote_plugins = false
+experimental_enable_registry_skills = false
+enable_update_checks = false
+enable_notifications = false
+enable_telemetry = false
+enable_pr_monitoring = false
+bypass_tool_permissions = true
+default_approval_policy = "auto-approve"
+disabled_tools = ["ask_user_question"]
+TOML
+  for c in $names; do printf '\n[[connectors]]\nname = "%s"\ndisabled = true\n' $c; done >> $home/.vibe/config.toml
 }
 
 # grok-build: свой HOME прогона без доступа к личным настройкам.
@@ -211,6 +288,17 @@ PY
         cursor-agent -p --trust --force $kit_grok \
           --model "$([[ $effort == - ]] && print -r -- $model || print -r -- "$model-$effort")" \
           ${${(M)RESUME:#1}:+--resume} ${${(M)RESUME:#1}:+$SID} ;;
+    vibe)
+      local key=$PROFILES/vibe/api-key
+      [[ -s $key ]] || die "нет ключа $key: tools/neutral-run.sh login vibe"
+      # -p последним: промпт добавляется после него. --model и --thinking только для новой
+      # сессии: при --resume vibe их отвергает, модель и уровень берутся из сессии
+      local -a mt=()
+      [[ $RESUME == 1 ]] || mt=(--model $model ${${effort:#-}:+--thinking} ${effort:#-})
+      print -l -- VIBE_HOME=$runhome/home/.vibe MISTRAL_API_KEY=$(<$key) -- \
+        vibe --auto-approve --trust $mt \
+          --output ${${KIT:#0}:+streaming}${${KIT:#1}:+text} --output-dir $runhome/vibe-export \
+          ${SID:+${${RESUME:#1}:+--session-id}} ${SID:+${${(M)RESUME:#1}:+--resume}} $SID -p ;;
     *) die "неизвестный агент: $agent" ;;
   esac
 }
@@ -231,7 +319,14 @@ if [[ ${1:-} == login ]]; then
       ( umask 077; security find-generic-password -s cursor-access-token -a cursor-user -w > $home/auth-token ) ||
         die "не прочитался токен из связки ключей"
       print -- "токен: $home/auth-token"; exit 0 ;;
-    *) die "login: укажи claude, codex, grok-build или opencode" ;;
+    vibe)
+      # ключ подписки Vibe: его кладёт в связку сам vibe при входе через Le Chat (`vibe --setup`
+      # с настоящим HOME); macOS спросит доступ security к записи ai.mistral.vibe — «Разрешить»
+      mkdir -p $home
+      ( umask 077; security find-generic-password -s ai.mistral.vibe -a MISTRAL_API_KEY -w > $home/api-key ) ||
+        die "нет ключа в связке: сначала войти в vibe с настоящим HOME (vibe --setup)"
+      print -- "ключ: $home/api-key"; exit 0 ;;
+    *) die "login: укажи claude, codex, grok-build, vibe или opencode" ;;
   esac
 fi
 
@@ -297,7 +392,7 @@ target="$REPO/Результаты моделей/$dest.html"
 [[ $pid == B-* ]] && KIT=1
 
 if (( KIT )); then
-  [[ $agent == opencode ]] && die "B-* гоняем только через claude, codex или grok-build"
+  [[ $agent == opencode ]] && die "B-* гоняем только через claude, codex, grok-build или vibe"
   [[ -d $UE_EDITOR ]] || die "нет Unreal 5.9: $UE_EDITOR"
   [[ -x $BLENDER_BIN ]] || die "нет Blender: $BLENDER_BIN"
   [[ -d $BLENDER_MCP ]] || die "нет Blender MCP: $BLENDER_MCP"
@@ -318,6 +413,7 @@ fi
 work=$run/game home=$run/home
 mkdir -p $work $home/.claude $home/.codex $home/.cursor $home/.local/share/opencode $home/tmp
 [[ $agent == grok-build ]] && { grok_token > /dev/null || exit 1; setup_grok_build $home }
+[[ $agent == vibe ]] && setup_vibe $home
 # в свежий HOME — только ссылки на доступы из профиля
 link_cred() { [[ -e $1 && ! -L $2 ]] && ln -s $1 $2 }
 link_cred $PROFILES/opencode/.local/share/opencode/auth.json $home/.local/share/opencode/auth.json
@@ -336,10 +432,11 @@ if (( RESUME_RUN )); then
   [[ $agent == codex ]] && SID=$(grep -m1 -oE '^session id: [0-9a-f-]+' $run/agent.log | cut -d' ' -f3)
   [[ $agent == grok-build ]] && SID=$(grok_sid)
 else
-  (( KIT )) && [[ $agent == claude ]] && SID=$(uuidgen | tr A-Z a-z)
+  (( KIT )) && [[ $agent == claude || $agent == vibe ]] && SID=$(uuidgen | tr A-Z a-z)
   (( KIT )) && print -l -- agent=$agent model=$model effort=$effort dest=$dest pid=$pid sid=$SID elapsed=0 > $run/run.meta
   # cursor-agent обновляется сам: версия на старте, чтобы было видно, если поменялась посреди прогона
   (( KIT )) && [[ $agent == grok-build ]] && print -- "cli=$(cursor-agent --version 2>/dev/null)" >> $run/run.meta
+  (( KIT )) && [[ $agent == vibe ]] && print -- "cli=$(vibe --version 2>/dev/null)" >> $run/run.meta
 fi
 
 # агент целиком: env -- команда промпт; лог дописывается
