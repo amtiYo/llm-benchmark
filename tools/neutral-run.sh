@@ -31,6 +31,10 @@
 #       продолжить ту же сессию тем же сообщением, что после лимита; время складывается с прошлым.
 #       Субагенты claude не теряются: их записи лежат в папке прогона, при продолжении агент
 #       получает уведомление о незаконченных и будит их через SendMessage
+#   tools/neutral-run.sh wrapup <папка прогона B-*>
+#       сказать агенту, что время вышло: пауза, если прогон идёт, и продолжение сессии
+#       текстом из prompts/B-wrapup.txt вместо обычного. Агент доводит игру до рабочего вида
+#       и заканчивает сам. Для режимов без потолка времени (codex persistent); текст один на всех
 #
 # Переменные окружения:
 #   BENCH_PROFILES  где лежат доступы агентов (по умолчанию ~/.bench-profiles); сам HOME
@@ -198,8 +202,18 @@ if [[ ${1:-} == pause ]]; then
   exit 0
 fi
 
-RESUME_RUN=0
+if [[ ${1:-} == wrapup ]]; then
+  run=${${2:?"wrapup: укажи папку прогона"}:A}
+  [[ -f $run/run.meta ]] || die "wrapup: нет $run/run.meta"
+  [[ -f $run/run.state ]] && { $0 pause $run || exit 1 }
+  # убитый редактор отпускает порт 8000 не сразу, а resume без свободного порта не стартует
+  for i in {1..30}; do lsof -nP -iTCP:8000 -sTCP:LISTEN >/dev/null 2>&1 || break; sleep 2; done
+  exec $0 resume $run "$(<$SCRIPT_DIR/prompts/B-wrapup.txt)"
+fi
+
+RESUME_RUN=0 RESUME_MSG=
 if [[ ${1:-} == resume ]]; then
+  RESUME_MSG=${3:-}
   run=${${2:?"resume: укажи папку прогона"}:A}
   [[ -f $run/run.meta ]] || die "resume: нет $run/run.meta"
   if [[ -f $run/run.state ]]; then
@@ -301,7 +315,8 @@ write_state() { (( KIT )) && print -l -- runner=$$ seg_start=$start waited=$wait
 write_state
 if (( RESUME_RUN )); then
   printf 'resume:  сессия %s, уже отработано %d:%02d\n' $SID $(( prev / 3600 )) $(( prev % 3600 / 60 ))
-  RESUME=1; run_agent "$CONTINUE"; code=$?
+  [[ -n $RESUME_MSG ]] && print -- "message: $RESUME_MSG"
+  RESUME=1; run_agent "${RESUME_MSG:-$CONTINUE}"; code=$?
 else
   run_agent "$prompt"; code=$?
 fi
