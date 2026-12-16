@@ -285,7 +285,7 @@ run_agent() {   # промпт
 # Tools/Art и похожие папки с исходными загрузками не копируем: модели обычно оставляют скрипт,
 # который их скачивает, а импортированные ассеты уже лежат в Content.
 STORE_EXCLUDES=(Binaries DerivedDataCache Intermediate Saved '*.app' Tools/Art .DS_Store
-  Build/Mac/FileOpenOrder 'Build/Mac/*.stamp' 'Build/Mac/*.PackageVersionCounter'
+  Build/Player Build/Mac/FileOpenOrder 'Build/Mac/*.stamp' 'Build/Mac/*.PackageVersionCounter'
   '*.xcworkspace' '*.xcodeproj' node_modules)
 store_project() {   # src dst
   local src=$1 dst=$2
