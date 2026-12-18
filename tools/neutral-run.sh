@@ -501,6 +501,8 @@ sandbox_profile() {
     $HOME/Pictures $HOME/Documents $HOME/Desktop $HOME/Downloads /private/tmp/claude-501)
   # свой профиль на запись: codex обновляет в нём токен (auth.json — ссылка из HOME прогона)
   local -a rw=(${run:A} $PROFILES/$agent) ro=($SCRIPT_DIR ${BLENDER_MCP:A})
+  # auth.json в профиле opencode — ссылка на личный: открыт только этот файл, папка с сессиями закрыта
+  [[ $agent == opencode ]] && ro+=(${PROFILES:A}/opencode/.local/share/opencode/auth.json(N:A))
   local p
   print -rn -- "(version 1)(allow default)(deny file-read* file-write*"
   for p in $deny; do print -rn -- " (subpath \"$p\")"; done
