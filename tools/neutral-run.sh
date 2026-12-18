@@ -3,36 +3,42 @@
 # без личных CLAUDE.md / AGENTS.md, skills, MCP, плагинов и памяти.
 #
 #   tools/neutral-run.sh login <agent>
-#       один раз войти в чистый профиль агента (codex, grok-build; opencode — если нужен платный провайдер)
+#       один раз войти в чистый профиль агента (codex, grok-build, vibe, agy; opencode — если нужен платный провайдер)
 #   Claude Code: токен подписки из `claude setup-token` положить в $BENCH_PROFILES/claude/oauth-token (chmod 600)
 #   Grok Build (бывший Cursor, CLI cursor-agent): login входит по подписке через браузер и кладёт токен
 #   из связки ключей в $BENCH_PROFILES/grok-build/auth-token; токен живёт ~60 дней, потом войти снова
 #   Mistral Vibe (CLI vibe, `uv tool install mistral-vibe`): login берёт ключ подписки Vibe, который
 #   Vibe сам положил в связку при входе через Le Chat, в $BENCH_PROFILES/vibe/api-key
+#   Antigravity (CLI agy): login — обычный `agy login` с настоящим HOME. Файла с токеном нет: на старте
+#   прогона вход копируется из login-связки в связку прогона, в конце удаляется оттуда
 #
 #   tools/neutral-run.sh <agent> <model> <effort> <vendor/slug> [prompt-id]
-#       agent:  opencode | claude | codex | grok-build | vibe
+#       agent:  opencode | claude | codex | grok-build | vibe | agy
 #       model:  как его понимает агент (opencode/muse-ember-1.1-free, claude-opus-5-5, gpt-6.1-sol, grok-4.7)
 #       effort: уровень из каталога модели; без суффикса в названии строки = максимальный;
 #               "-" для opencode, если у модели нет уровней (только вкл/выкл рассуждений);
 #               grok-build: суффикс id из `cursor-agent models` (grok-4.7 xhigh -> grok-4.7-xhigh),
 #               "-" если у модели уровней нет (composer-2.5)
 #               vibe: id из каталога Vibe и --thinking (mistral-large-4-0 high), "-" без рассуждений
+#               agy: суффикс id из `agy models` (gemini-helium xhigh -> gemini-helium-xhigh)
 #       vendor/slug: куда положить результат, относительно «Результаты моделей» (meta/muse-ember-1-1)
 #       prompt-id: файл в tools/prompts, по умолчанию A-P3
 #
-# Промпты B-* (игра на Unreal) получают набор для разработки, одинаковый для claude, codex и grok-build:
+# Промпты B-* (игра на Unreal) получают набор для разработки, одинаковый для claude, codex, grok-build, vibe и agy:
 #   - Unreal MCP через tools/unreal-mcp-bridge.py (редактор агент открывает сам, мост ждёт его);
 #   - Blender MCP (blender.org lab), в том числе инструменты *_for_cli без открытого Blender;
 #   - навыки и хук Epic из tools/agent-kit/unreal-engine-skills
 #     (claude: --plugin-dir; codex: ~/.agents/skills + hooks.json;
 #      grok-build: --plugin-dir для навыков, хук через agent-kit/grok-build-session-hook.sh;
-#      vibe: skill_paths, хука нет — он срабатывает только при уже существующем .uproject);
-#   - веб-поиск у codex (--search; у claude, grok-build и vibe он встроен).
+#      vibe: skill_paths, хука нет — он срабатывает только при уже существующем .uproject;
+#      agy: ~/.agents/skills и ~/.gemini/config/mcp_config.json, хука нет по той же причине);
+#   - веб-поиск у codex (--search; у claude, grok-build, vibe и agy он встроен).
 #   grok-build: плагины аккаунта (GitHub, Gmail, Drive, Calendar, X) в прогон не попадают —
 #   их кэш в HOME прогона пустой и только для чтения. Связка ключей у прогона своя, пустая.
 #   vibe: коннекторы и плагины аккаунта Le Chat выключены, свой VIBE_HOME; вопросы пользователю
 #   (ask_user_question) выключены, как в claude -p. Токены и стоимость — в <папка>/vibe-export.
+#   agy: свой ~/.gemini, без GEMINI.md, навыков, хуков, плагинов и MCP из настоящего; встроенные
+#   навыки и плагин swarm остаются. В конце печатаются модели всех ответов, с субагентами. Платные AI credits после квоты выключены.
 #   Результат B-* — папка проекта: целиком остаётся в $BENCH_RUNS, а исходники без кэшей
 #   и без .app копируются в «Результаты моделей/<vendor/slug>/<prompt-id>/» (store_project).
 #   opencode для B-* не поддерживается.
@@ -129,6 +135,9 @@ JSON
   cat > $home/.cursor/hooks.json <<JSON
 {"version": 1, "hooks": {"sessionStart": [{"command": "bash '$SCRIPT_DIR/agent-kit/grok-build-session-hook.sh' '$KIT_DIR/hooks/unreal-context.sh'"}]}}
 JSON
+  # agy: навыки он сам берёт из ~/.agents/skills, серверы — из своего mcp_config.json
+  mkdir -p $home/.gemini/config
+  cp $runhome/mcp.json $home/.gemini/config/mcp_config.json
   # vibe: навыки он сам берёт из ~/.agents/skills, но отвергает описание длиннее 1024 символов
   # (create-toolset, unreal-skill) — в копии прогона описание обрезается, текст навыка тот же.
   # Те же серверы дописываются после ключей верхнего уровня.
@@ -202,21 +211,48 @@ TOML
   for c in $names; do printf '\n[[connectors]]\nname = "%s"\ndisabled = true\n' $c; done >> $home/.vibe/config.toml
 }
 
-# grok-build: свой HOME прогона без доступа к личным настройкам.
-# Связка ключей: агент пишет туда метку входа, а в подменённом HOME macOS не находит login-связку
-# и предлагает «сбросить» её — поэтому у прогона своя пустая незапертая связка.
+# Своя незапертая связка ключей прогона (grok-build, agy): агенты ходят в связку сами, а в подменённом
+# HOME macOS не находит login-связку и предлагает её «сбросить».
+setup_keychain() {
+  local home=$1 kc=$1/Library/Keychains/bench.keychain-db
+  mkdir -p $home/Library/Keychains $home/Library/Preferences
+  [[ -e $kc ]] && return
+  local -a x=(env -i PATH=/usr/bin:/bin HOME=$home)
+  $x security create-keychain -p '' $kc && $x security set-keychain-settings $kc &&
+    $x security list-keychains -d user -s $kc && $x security default-keychain -d user -s $kc ||
+    die "не создалась связка ключей прогона $kc"
+}
+
+# agy: вход лежит в связке ключей (запись gemini/antigravity). Копируется в связку прогона через
+# stdin, чтобы токен не попал ни в файл, ни в список процессов. Настройки: всё одобряется без вопросов.
+setup_agy() {
+  local home=$1 kc=$1/Library/Keychains/bench.keychain-db cred
+  setup_keychain $home
+  cred=$(security find-generic-password -s gemini -a antigravity -w 2>/dev/null) && [[ -n $cred ]] ||
+    die "нет входа agy в связке ключей: tools/neutral-run.sh login agy"
+  env -i PATH=/usr/bin:/bin HOME=$home security unlock-keychain -p '' $kc
+  print -r -- "add-generic-password -U -s gemini -a antigravity -w \"$cred\" \"$kc\"" |
+    env -i PATH=/usr/bin:/bin HOME=$home security -i >/dev/null 2>&1
+  [[ $(env -i PATH=/usr/bin:/bin HOME=$home security find-generic-password -s gemini -a antigravity -w $kc 2>/dev/null) == $cred ]] ||
+    die "вход agy не скопировался в связку прогона"
+  mkdir -p $home/.gemini/antigravity-cli $home/.gemini/config
+  [[ -f $home/.gemini/antigravity-cli/settings.json ]] || print -r -- '{"toolPermission": "always-proceed",
+  "artifactReviewPolicy": "always-proceed", "allowNonWorkspaceAccess": true, "enableTerminalSandbox": false,
+  "useG1Credits": false, "showFeedbackSurvey": false}' > $home/.gemini/antigravity-cli/settings.json
+}
+drop_agy_login() {
+  env -i PATH=/usr/bin:/bin HOME=$1 security delete-generic-password -s gemini -a antigravity \
+    $1/Library/Keychains/bench.keychain-db >/dev/null 2>&1
+}
+
+# grok-build: свой HOME прогона без доступа к личным настройкам. Связка ключей нужна под метку входа.
 # Плагины аккаунта Cursor (GitHub, Gmail, Drive, Calendar, X) скачиваются в plugins/cache:
 # каталог пустой и только для чтения, их навыки и MCP в прогон не попадают.
 setup_grok_build() {
-  local home=$1 kc=$1/Library/Keychains/bench.keychain-db
-  mkdir -p $home/.cursor/plugins/cache $home/Library/Keychains $home/Library/Preferences
+  local home=$1
+  mkdir -p $home/.cursor/plugins/cache
   chmod 555 $home/.cursor/plugins/cache
-  if [[ ! -e $kc ]]; then
-    local -a x=(env -i PATH=/usr/bin:/bin HOME=$home)
-    $x security create-keychain -p '' $kc && $x security set-keychain-settings $kc &&
-      $x security list-keychains -d user -s $kc && $x security default-keychain -d user -s $kc ||
-      die "не создалась связка ключей прогона $kc"
-  fi
+  setup_keychain $home
   # субагенты на модели прогона, веб-поиск без подтверждения, без песочницы (как у codex и claude)
   [[ -f $home/.cursor/cli-config.json ]] || print -r -- '{"version": 1, "exploreSubagentModel": "inherit",
   "autoAcceptWebSearch": true, "sandbox": {"mode": "disabled"},
@@ -299,6 +335,12 @@ PY
         vibe --auto-approve --trust $mt \
           --output ${${KIT:#0}:+streaming}${${KIT:#1}:+text} --output-dir $runhome/vibe-export \
           ${SID:+${${RESUME:#1}:+--session-id}} ${SID:+${${(M)RESUME:#1}:+--resume}} $SID -p ;;
+    agy)
+      # --no-server: без общего фонового сервера, он пережил бы прогон; -p последним, за ним промпт
+      print -l -- -- agy --no-server --dangerously-skip-permissions \
+        --model "$([[ $effort == - ]] && print -r -- $model || print -r -- "$model-$effort")" \
+        --output-format ${${KIT:#0}:+stream-json}${${KIT:#1}:+text} \
+        ${${(M)RESUME:#1}:+--conversation} ${${(M)RESUME:#1}:+$SID} -p ;;
     *) die "неизвестный агент: $agent" ;;
   esac
 }
@@ -326,7 +368,8 @@ if [[ ${1:-} == login ]]; then
       ( umask 077; security find-generic-password -s ai.mistral.vibe -a MISTRAL_API_KEY -w > $home/api-key ) ||
         die "нет ключа в связке: сначала войти в vibe с настоящим HOME (vibe --setup)"
       print -- "ключ: $home/api-key"; exit 0 ;;
-    *) die "login: укажи claude, codex, grok-build, vibe или opencode" ;;
+    agy) exec agy login ;;   # с настоящим HOME: вход ложится в login-связку, откуда его берёт setup_agy
+    *) die "login: укажи claude, codex, grok-build, vibe, agy или opencode" ;;
   esac
 fi
 
@@ -354,6 +397,7 @@ if [[ ${1:-} == pause ]]; then
   elapsed=$(( m_elapsed + now - s_seg_start - waited ))
   sed -i '' "s/^elapsed=.*/elapsed=$elapsed/" $run/run.meta
   rm -f $run/run.state
+  [[ $m_agent == agy ]] && drop_agy_login $run/home   # раннер убит через KILL, его trap не сработал
   printf 'pause:   %s\n         отработано %d:%02d, процессов остановлено %d\n         продолжить: %s resume %s\n' \
     $run $(( elapsed / 3600 )) $(( elapsed % 3600 / 60 )) $(( ${#procs} + 1 )) $0 $run
   exit 0
@@ -392,7 +436,7 @@ target="$REPO/Результаты моделей/$dest.html"
 [[ $pid == B-* ]] && KIT=1
 
 if (( KIT )); then
-  [[ $agent == opencode ]] && die "B-* гоняем только через claude, codex, grok-build или vibe"
+  [[ $agent == opencode ]] && die "B-* гоняем только через claude, codex, grok-build, vibe или agy"
   [[ -d $UE_EDITOR ]] || die "нет Unreal 5.9: $UE_EDITOR"
   [[ -x $BLENDER_BIN ]] || die "нет Blender: $BLENDER_BIN"
   [[ -d $BLENDER_MCP ]] || die "нет Blender MCP: $BLENDER_MCP"
@@ -414,6 +458,7 @@ work=$run/game home=$run/home
 mkdir -p $work $home/.claude $home/.codex $home/.cursor $home/.local/share/opencode $home/tmp
 [[ $agent == grok-build ]] && { grok_token > /dev/null || exit 1; setup_grok_build $home }
 [[ $agent == vibe ]] && setup_vibe $home
+[[ $agent == agy ]] && { setup_agy $home; trap 'drop_agy_login $home' EXIT; trap 'drop_agy_login $home; exit 130' INT TERM HUP }
 # vibe ищет проектный .vibe/config.toml от папки игры вверх до корня; пустой файл в папке
 # прогона обрывает поиск раньше закрытых песочницей ~/bench-runs и ~/.vibe
 [[ $agent == vibe ]] && { mkdir -p $run/.vibe; [[ -f $run/.vibe/config.toml ]] || : > $run/.vibe/config.toml }
@@ -427,19 +472,22 @@ tmp_before=(/private/tmp/*(N))
 
 local -a env=("${(@f)$(agent_env $home)}")
 # B-*: у claude сессия с заранее известным id, чтобы её можно было продолжить;
-# у codex и grok-build id берётся из лога первого запуска
+# у codex, grok-build и agy id берётся из лога первого запуска
 grok_sid() { grep -m1 -oE '"type":"system","subtype":"init".*"session_id":"[0-9a-f-]+"' $run/agent.log | grep -oE '[0-9a-f-]{36}' | tail -1 }
+agy_sid() { grep -m1 -E '"event": ?"init"' $run/agent.log | grep -oE '"conversation_id": ?"[0-9a-f-]+"' | grep -oE '[0-9a-f-]{36}' }
 SID= RESUME=0 prev=0
 if (( RESUME_RUN )); then
   SID=$m_sid prev=$m_elapsed
   [[ $agent == codex ]] && SID=$(grep -m1 -oE '^session id: [0-9a-f-]+' $run/agent.log | cut -d' ' -f3)
   [[ $agent == grok-build ]] && SID=$(grok_sid)
+  [[ $agent == agy ]] && SID=$(agy_sid)
 else
   (( KIT )) && [[ $agent == claude || $agent == vibe ]] && SID=$(uuidgen | tr A-Z a-z)
   (( KIT )) && print -l -- agent=$agent model=$model effort=$effort dest=$dest pid=$pid sid=$SID elapsed=0 > $run/run.meta
   # cursor-agent обновляется сам: версия на старте, чтобы было видно, если поменялась посреди прогона
   (( KIT )) && [[ $agent == grok-build ]] && print -- "cli=$(cursor-agent --version 2>/dev/null)" >> $run/run.meta
   (( KIT )) && [[ $agent == vibe ]] && print -- "cli=$(vibe --version 2>/dev/null)" >> $run/run.meta
+  (( KIT )) && [[ $agent == agy ]] && print -- "cli=$(agy --version 2>/dev/null)" >> $run/run.meta
 fi
 
 # Песочница (sandbox-exec) для агента и всего, что он запускает: подменённый HOME не мешает
@@ -449,7 +497,7 @@ fi
 # tools (мост MCP, навыки), Blender MCP и доступ своего агента. Unreal, Blender и кэши движка не трогаем.
 sandbox_profile() {
   local -a deny=($HOME/bench-runs $HOME/Dev $PROFILES $HOME/.claude $HOME/.codex $HOME/.cursor
-    $HOME/.vibe $HOME/.t3 $HOME/.grok $HOME/.local/share/opencode $HOME/.config/opencode
+    $HOME/.vibe $HOME/.gemini $HOME/.t3 $HOME/.grok $HOME/.local/share/opencode $HOME/.config/opencode
     $HOME/Pictures $HOME/Documents $HOME/Desktop $HOME/Downloads /private/tmp/claude-501)
   # свой профиль на запись: codex обновляет в нём токен (auth.json — ссылка из HOME прогона)
   local -a rw=(${run:A} $PROFILES/$agent) ro=($SCRIPT_DIR ${BLENDER_MCP:A})
@@ -503,7 +551,9 @@ hit_limit() {
   # узкие шаблоны: в отчёте об игре легко встретить «rate limit» или «limit reached»
   tail -n 30 $run/agent.log | grep -qiE "usage limit|hit your limit|out of credits" && return 0
   # grok-build (stream-json): итоговая запись сессии с ошибкой
-  [[ $agent == grok-build ]] && tail -n 5 $run/agent.log | grep -qE '^\{"type":"result".*"is_error":true'
+  [[ $agent == grok-build ]] && tail -n 5 $run/agent.log | grep -qE '^\{"type":"result".*"is_error":true' && return 0
+  # agy (stream-json): итоговая запись со статусом не SUCCESS
+  [[ $agent == agy ]] && tail -n 5 $run/agent.log | grep -E '"event": ?"result"' | grep -qvE '"status": ?"SUCCESS"'
 }
 
 print -- "run dir: $run"
@@ -529,6 +579,7 @@ retry_min=${BENCH_RETRY_MIN:-15} max_resumes=${BENCH_MAX_RESUMES:-200}
 while (( KIT && code != 130 && resumes < max_resumes )) && { (( code != 0 )) || hit_limit }; do
   [[ $agent == codex ]] && SID=$(grep -m1 -oE '^session id: [0-9a-f-]+' $run/agent.log | cut -d' ' -f3)
   [[ $agent == grok-build ]] && SID=$(grok_sid)
+  [[ $agent == agy ]] && SID=$(agy_sid)
   [[ -n $SID ]] || { print -- "neutral-run: не нашёл id сессии, продолжить нечего"; break }
   print -- "neutral-run: агент остановился (exit $code), $(date +%H:%M) жду $retry_min мин и продолжаю сессию $SID"
   t0=$EPOCHSECONDS; write_state $t0
@@ -568,6 +619,27 @@ PY
 )"})
   sub=(${sub:#})
   (( ${#sub} )) && print -- "субагенты: ${(j:, :)sub} (модель прогона: $model${${effort:#-}:+-$effort})"
+fi
+
+if [[ $agent == agy ]]; then
+  # субагенту agy можно назначить другую модель (уровни flash_lite, flash, pro): в записях сессий
+  # указана модель каждого ответа, чужая делает сравнение нечестным
+  python3 -I - $home "$model${${effort:#-}:+-$effort}" <<'PY'
+import collections, glob, json, sys
+home, want = sys.argv[1:]
+n = collections.Counter()
+for f in glob.glob(home + '/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl'):
+    for line in open(f, errors='replace'):
+        try:
+            m = json.loads(line).get('model')
+        except (ValueError, AttributeError):
+            continue
+        if m:
+            n[m] += 1
+print('модели:  ' + (', '.join(f'{m} ({c})' for m, c in n.most_common()) or 'не нашёл в записях сессий'))
+if set(n) - {want}:
+    print(f'         ВНИМАНИЕ: часть ответов не от {want}')
+PY
 fi
 
 if (( KIT )); then
