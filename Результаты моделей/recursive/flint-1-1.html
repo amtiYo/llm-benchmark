@@ -1,0 +1,1022 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PixelForge — Voxel Sandbox</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#87ceeb;font-family:Arial,Helvetica,sans-serif;}
+  body{position:relative;}
+  canvas#gl,canvas#fx{position:fixed;top:0;left:0;width:100%;height:100%;display:block;}
+  #crosshair{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:5;}
+  #crosshair .h,#crosshair .v{position:absolute;background:#fff;mix-blend-mode:difference;}
+  #crosshair .h{width:2px;height:18px;left:-1px;}
+  #crosshair .v{width:18px;height:2px;top:-1px;}
+  #hotbar{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:4px;z-index:10;}
+  .slot{width:46px;height:46px;border:2px solid rgba(255,255,255,0.4);border-radius:6px;background:rgba(0,0,0,0.3);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:bold;font-size:11px;cursor:pointer;text-shadow:0 1px 1px #000;user-select:none;}
+  .slot.selected{border-color:#fff;box-shadow:0 0 10px #fff;}
+  #hud{position:fixed;left:12px;top:12px;color:#fff;text-shadow:0 1px 2px #000;z-index:10;pointer-events:none;}
+  #inventoryPanel{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,0.65);padding:14px;border-radius:10px;z-index:20;display:none;max-height:82vh;overflow:auto;color:#fff;}
+  .invGrid{display:grid;grid-template-columns:repeat(9,46px);gap:4px;}
+  .invSlot{width:46px;height:46px;border:2px solid rgba(255,255,255,0.3);border-radius:6px;background:rgba(255,255,255,0.08);display:flex;align-items:center;justify-content:center;color:#fff;font-size:9px;cursor:pointer;}
+  .invSlot.selected{border-color:#fff;box-shadow:0 0 8px #fff;}
+  #miningBar{position:fixed;top:14px;left:50%;transform:translateX(-50%);width:220px;height:12px;background:rgba(0,0,0,0.5);border-radius:6px;z-index:10;display:none;}
+  #miningFill{height:100%;width:0%;background:#ff5252;border-radius:6px;transition:width 0.1s linear;}
+  #message{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);color:#fff;z-index:30;pointer-events:none;text-align:center;}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="fx"></canvas>
+<div id="crosshair"><div class="h"></div><div class="v"></div></div>
+<div id="hotbar"></div>
+<div id="hud"></div>
+<div id="inventoryPanel"></div>
+<div id="miningBar"><div id="miningFill"></div></div>
+<div id="message"></div>
+<script>
+'use strict';
+
+/* ============================== CONFIG ============================== */
+const CONFIG = {
+  CHUNK: 16,
+  HEIGHT: 64,
+  VIEW_DISTANCE: 4,
+  GEN_DISTANCE: 6,
+  SEA_LEVEL: 14,
+  GRAVITY: 26,
+  JUMP_SPEED: 9,
+  MOVE_SPEED: 5.5,
+  ACCEL: 50,
+  FRICTION: 14,
+  PITCH_MIN: -1.5,
+  PITCH_MAX: 1.5,
+  FOV: 70,
+  MAX_STACK: 64,
+  PICKUP_RADIUS: 1.5
+};
+
+/* ============================== UTILITIES ============================== */
+let _rngState = 20240617;
+function resetRng(s){ _rngState = (s>>>0) || 1; }
+function rand(){ _rngState = (_rngState * 1664525 + 1013904223) >>> 0; return _rngState / 4294967296; }
+function randInt(n){ return Math.floor(rand() * n); }
+function randChoice(a){ return a[Math.floor(rand()*a.length)]; }
+function clamp(v,a,b){ return v<a ? a : (v>b ? b : v); }
+function normalize3(v){ const l=Math.hypot(v.x,v.y,v.z)||1; return {x:v.x/l,y:v.y/l,z:v.z/l}; }
+function cross3(a,b){ return {x:a.y*b.z-a.z*b.y, y:a.z*b.x-a.x*b.z, z:a.x*b.y-a.y*b.x}; }
+
+/* ------------------------------- noise -------------------------------- */
+const PERM = new Uint8Array(512);
+(function(){
+  const p=[0,1,2,3,4,5,6,7];
+  for(let i=0;i<256;i++){ PERM[i]=p[i&7]; PERM[i+256]=p[(i>>3)&7]; }
+})();
+function hash2(ix,iy){
+  let h = (ix*374761393) ^ (iy*668265263);
+  h = (h ^ (h>>13)) * 1274126177;
+  return ((h ^ (h>>16)) >>> 0) / 4294967296;
+}
+function smooth(t){ return t*t*(3-2*t); }
+function noise2(x,y){
+  const xi=Math.floor(x), yi=Math.floor(y);
+  const xf=x-xi, yf=y-yi;
+  const a=hash2(xi,yi), b=hash2(xi+1,yi), c=hash2(xi,yi+1), d=hash2(xi+1,yi+1);
+  const u=smooth(xf), v=smooth(yf);
+  return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v;
+}
+function fbm2(x,y,oct){
+  let v=0, amp=0.5, f=1;
+  for(let i=0;i<oct;i++){ v+=noise2(x*f,y*f)*amp; amp*=0.5; f*=2; }
+  return v;
+}
+
+/* ============================== BLOCKS ============================== */
+const BLOCKS = {
+  grass:   {name:'Grass', solid:true,  hardness:1, drops:['grass']},
+  dirt:    {name:'Dirt', solid:true,  hardness:1, drops:['dirt']},
+  sand:    {name:'Sand', solid:true,  hardness:1, drops:['sand']},
+  stone:   {name:'Stone', solid:true,  hardness:3, drops:['stone']},
+  log:     {name:'Log', solid:true,  hardness:2, drops:['log']},
+  leaves:  {name:'Leaves', solid:true, hardness:1, drops:[]},
+  water:   {name:'Water', solid:false, hardness:0, drops:[]},
+  coal:    {name:'Coal', solid:true, hardness:4, drops:['coal']},
+  iron:    {name:'Iron', solid:true, hardness:5, drops:['iron']},
+  gold:    {name:'Gold', solid:true, hardness:6, drops:['gold']},
+  diamond: {name:'Diamond', solid:true, hardness:8, drops:['diamond']}
+};
+const TOOL_DEFS = {
+  pickaxe: {name:'Pickaxe', deps:100, types:['stone','coal','iron','gold','diamond'], mult:0.5},
+  axe:     {name:'Axe', deps:100, types:['log','leaves'], mult:0.5},
+  shovel:  {name:'Shovel', deps:100, types:['dirt','sand'], mult:0.5}
+};
+const ITEM_COLORS = {
+  grass:[0.45,0.75,0.30], dirt:[0.62,0.50,0.35], sand:[0.85,0.80,0.55],
+  stone:[0.60,0.60,0.62], log:[0.50,0.35,0.20], leaves:[0.30,0.65,0.25],
+  water:[0.25,0.55,0.85], coal:[0.15,0.15,0.18], iron:[0.65,0.65,0.70],
+  gold:[0.90,0.75,0.25], diamond:[0.45,0.80,0.90],
+  pickaxe:[0.70,0.70,0.75], axe:[0.75,0.55,0.35], shovel:[0.70,0.60,0.50]
+};
+
+function isSolidBlock(id){
+  if (!BLOCKS[id]) return false;
+  return BLOCKS[id].solid !== false;
+}
+
+/* ============================== SPRITES ============================== */
+function seedFrom(str){ let h=2166136261; for(let i=0;i<str.length;i++){ h^=str.charCodeAt(i); h=Math.imul(h,16777619);} return h>>>0; }
+function mulberry(seed){ return function(){ seed|=0; seed=(seed+0x6D2B79F5)|0; let t=Math.imul(seed^(seed>>>15),1|seed); t=(t+Math.imul(t^(t>>>7),61|t))^t; return ((t^(t>>>14))>>>0)/4294967296; }; }
+function makeSprite(id){
+  const c = document.createElement('canvas');
+  c.width = 16; c.height = 16;
+  const x = c.getContext('2d');
+  x.clearRect(0,0,16,16);
+  const rnd = mulberry(seedFrom(id));
+  switch(id){
+    case 'grass': {
+      for(let y=0;y<6;y++) for(let px=0;px<16;px++){ x.fillStyle = rnd()<0.15 ? '#4fae3f' : '#63c455'; x.fillRect(px,y,1,1); }
+      for(let y=6;y<16;y++) for(let px=0;px<16;px++){ const t=rnd(); x.fillStyle = t<0.2 ? '#7a5230' : (t<0.55 ? '#8a6238' : '#6f4a2c'); x.fillRect(px,y,1,1); }
+    }
+    case 'dirt': {
+      for(let y=0;y<16;y++) for(let px=0;px<16;px++){ const t=rnd(); x.fillStyle = t<0.2 ? '#6f4a2c' : (t<0.55 ? '#7a5230' : '#8a6238'); x.fillRect(px,y,1,1); }
+    }
+    case 'stone': {
+      for(let y=0;y<16;y++) for(let px=0;px<16;px++){ const t=rnd(); x.fillStyle = t<0.25 ? '#7a7a7a' : (t<0.6 ? '#9b9b9b' : '#8a8a8a'); x.fillRect(px,y,1,1); }
+    }
+    case 'sand': {
+      for(let y=0;y<16;y++) for(let px=0;px<16;px++){ x.fillStyle = rnd()<0.2 ? '#cfc27a' : '#e8d98a'; x.fillRect(px,y,1,1); }
+    }
+    case 'log': {
+      for(let y=0;y<16;y++) for(let px=0;px<16;px++){ x.fillStyle = rnd()<0.1 ? '#6f4a2c' : '#8a6238'; x.fillRect(px,y,1,1); }
+    }
+    case 'leaves': {
+      for(let y=0;y<16;y++) for(let px=0;px<16;px++){ x.fillStyle = rnd()<0.25 ? '#2e7d32' : (rnd()<0.5 ? '#3d9940' : '#4caf50'); x.fillRect(px,y,1,1); }
+    }
+    case 'water': {
+      for(let y=0;y<16;y++) for(let px=0;px<16;px++){ x.fillStyle = y%2===0 ? '#3f7fd9' : '#4a90d9'; x.fillRect(px,y,1,1); }
+    }
+    case 'coal': {
+      for(let y=0;y<16;y++) for(let px=0;px<16;px++){ x.fillStyle = rnd()<0.2 ? '#ffffff' : '#1a1a1a'; x.fillRect(px,y,1,1); }
+    }
+    case 'iron': {
+      for(let y=0;y<16;y++) for(let px=0;px<16;px++){ const t=rnd(); x.fillStyle = t<0.2 ? '#c8c8d0' : (t<0.6 ? '#b0b0b8' : '#9a9aa2'); x.fillRect(px,y,1,1); }
+    }
+    case 'gold': {
+      for(let y=0;y<16;y++) for(let px=0;px<16;px++){ x.fillStyle = rnd()<0.15 ? '#fff3b0' : '#ffd700'; x.fillRect(px,y,1,1); }
+    }
+    case 'diamond': {
+      for(let y=0;y<16;y++) for(let px=0;px<16;px++){ x.fillStyle = rnd()<0.2 ? '#ffffff' : '#6fdcff'; x.fillRect(px,y,1,1); }
+    }
+    case 'pickaxe': {
+      for(let y=0;y<16;y++) for(let px=0;px<16;px++){ x.fillStyle = rnd()<0.2 ? '#b0b0b8' : '#808088'; x.fillRect(px,y,1,1); }
+      x.fillStyle = '#8a5a2b';
+      for(let y=8;y<16;y++) for(let px=6;px<=9;px++) x.fillRect(px,y,1,1);
+    }
+    case 'axe': {
+      for(let y=0;y<16;y++) for(let px=0;px<16;px++){ x.fillStyle = rnd()<0.2 ? '#c8a06a' : '#a5794a'; x.fillRect(px,y,1,1); }
+      x.fillStyle = '#6f4a2c';
+      for(let y=0;y<16;y++) for(let px=10;px<=13;px++) x.fillRect(px,y,1,1);
+    }
+    case 'shovel': {
+      for(let y=0;y<16;y++) for(let px=0;px<16;px++){ x.fillStyle = rnd()<0.2 ? '#ffffff' : '#c8c8d0'; x.fillRect(px,y,1,1); }
+      x.fillStyle = '#8a8a8a';
+      for(let y=4;y<16;y++) for(let px=7;px<=8;px++) x.fillRect(px,y,1,1);
+    }
+  }
+  return c;
+}
+
+// sentinel
+
+
+/* ============================== WORLD ============================== */
+const chunks = new Map();
+function chunkKey(cx,cz){ return cx+','+cz; }
+function tryGetChunk(cx,cz){ return chunks.get(chunkKey(cx,cz)); }
+function ensureChunk(cx,cz){
+  if (!tryGetChunk(cx,cz)) chunks.set(chunkKey(cx,cz), generateChunk(cx,cz));
+}
+function getBlock(x,y,z){
+  if (y<0 || y>=CONFIG.HEIGHT || x<0 || z<0) return null;
+  const c = tryGetChunk(Math.floor(x/CONFIG.CHUNK), Math.floor(z/CONFIG.CHUNK));
+  if (!c) return null;
+  return c.blocks.get((y*256 + z*16 + x)) || null;
+}
+// like getBlock but returns 'unknown' when the containing chunk is not loaded
+function getBlockForMesh(x,y,z){
+  if (x<0 || z<0 || y<0 || y>=CONFIG.HEIGHT) return null;
+  const c = tryGetChunk(Math.floor(x/CONFIG.CHUNK), Math.floor(z/CONFIG.CHUNK));
+  if (!c) return 'unknown';
+  return c.blocks.get((y*256 + z*16 + x)) || null;
+}
+function neighborChunkMissing(cx,cz){
+  for (let dx=-1;dx<=1;dx++) for (let dz=-1;dz<=1;dz++){
+    if (dx===0 && dz===0) continue;
+    if (!tryGetChunk(cx+dx, cz+dz)) return true;
+  }
+  return false;
+}
+function rebuildStaleMeshes(){
+  for (const c of chunks.values()){
+    if (neighborChunkMissing(c.cx,c.cz)){
+      c.mesh = buildChunkMesh(c);
+    }
+  }
+}
+function setBlock(x,y,z,type){
+  if (x<0 || z<0 || y<0 || y>=CONFIG.HEIGHT) return;
+  const c = tryGetChunk(Math.floor(x/CONFIG.CHUNK), Math.floor(z/CONFIG.CHUNK));
+  if (!c) return;
+  const k = (y*256 + z*16 + x);
+  if (type === null) c.blocks.delete(k); else c.blocks.set(k,type);
+  c.mesh = buildChunkMesh(c);
+}
+function setInChunk(c,x,y,z,type){
+  if (x<0 || z<0 || y<0 || y>=CONFIG.HEIGHT) return;
+  if (x>=CONFIG.CHUNK || z>=CONFIG.CHUNK) return;
+  c.blocks.set((y*256 + z*16 + x), type);
+}
+function computeHeight(x,z){
+  const h = 6 + Math.floor(fbm2(x*0.09 + 137, z*0.09 + 911, 4) * 12);
+  return Math.max(4, Math.min(42, h));
+}
+function generateChunk(cx,cz){
+  const c = {cx:cx, cz:cz, blocks:new Map(), mesh:null};
+  const colH = new Array(CONFIG.CHUNK*CONFIG.CHUNK);
+  for (let ix=0; ix<CONFIG.CHUNK; ix++){
+    for (let iz=0; iz<CONFIG.CHUNK; iz++){
+      const x = cx*CONFIG.CHUNK + ix, z = cz*CONFIG.CHUNK + iz;
+      const h = computeHeight(x,z);
+      colH[ix*CONFIG.CHUNK+iz] = h;
+      for (let y=0;y<h;y++){
+        let t;
+        if (y===h-1) t = (h>CONFIG.SEA_LEVEL)?'grass':'water';
+        else if (y>h-4) t='dirt';
+        else t='stone';
+        c.blocks.set((y*256 + z*16 + x), t);
+      }
+      if (h < CONFIG.SEA_LEVEL){
+        for (let y=h;y<CONFIG.SEA_LEVEL;y++) c.blocks.set((y*256 + z*16 + x), 'water');
+      }
+    }
+  }
+  // ores
+  for (let i=0;i<5;i++){
+    const idx = randInt(colH.length);
+    const x = Math.floor(idx/CONFIG.CHUNK)*CONFIG.CHUNK + (idx%CONFIG.CHUNK);
+    const z = Math.floor(idx/CONFIG.CHUNK)*CONFIG.CHUNK + Math.floor(idx%CONFIG.CHUNK);
+    const h = colH[idx];
+    if (h > 4){
+      const ty = Math.max(1, h-2-randInt(3));
+      const t = randChoice(['coal','iron','gold','diamond']);
+      setInChunk(c,x,ty,z,t);
+    }
+  }
+  // trees
+  for (let i=0;i<3;i++){
+    const idx = randInt(colH.length);
+    const x = Math.floor(idx/CONFIG.CHUNK)*CONFIG.CHUNK + (idx%CONFIG.CHUNK);
+    const z = Math.floor(idx/CONFIG.CHUNK)*CONFIG.CHUNK + Math.floor(idx%CONFIG.CHUNK);
+    const h = colH[idx];
+    if (h <= CONFIG.SEA_LEVEL+2) continue;
+    if (rand() > 0.02) continue;
+    const trunkH = 3+randInt(4);
+    for (let dy=0;dy<trunkH;dy++) setInChunk(c,x,h+dy,z,'log');
+    for (let dx=-2;dx<=2;dx++) for (let dz=-2;dz<=2;dz++){
+      if (dx===0 && dz===0) continue;
+      if (dx*dx+dz*dz > 2) continue;
+      if (rand()<0.7){
+        for (let dy=trunkH;dy<trunkH+2;dy++) setInChunk(c,x+dx,h+dy,z+dz,'leaves');
+      }
+    }
+  }
+  c.mesh = buildChunkMesh(c);
+  return c;
+}
+
+/* ============================== MESHING ============================== */
+const LIGHT = [0.6, 0.8, 0.5];
+const FACES = [
+  {dx:1, dy:0, dz:0, corners:[[1,0.5,0.5],[1,0.5,-0.5],[1,-0.5,-0.5],[1,-0.5,0.5]]},
+  {dx:-1, dy:0, dz:0, corners:[[-1,0.5,0.5],[-1,0.5,-0.5],[-1,-0.5,-0.5],[-1,-0.5,0.5]]},
+  {dx:0, dy:1, dz:0, corners:[[0.5,1,0.5],[0.5,1,-0.5],[-0.5,1,-0.5],[-0.5,1,0.5]]},
+  {dx:0, dy:-1, dz:0, corners:[[-0.5,-1,0.5],[-0.5,-1,-0.5],[0.5,-1,-0.5],[0.5,-1,0.5]]},
+  {dx:0, dy:0, dz:1, corners:[[0.5,-0.5,1],[0.5,0.5,1],[-0.5,0.5,1],[-0.5,-0.5,1]]},
+  {dx:0, dy:0, dz:-1, corners:[[-0.5,-0.5,-1],[-0.5,0.5,-1],[0.5,0.5,-1],[0.5,-0.5,-1]]}
+];
+function buildChunkMesh(chunk){
+  const m = {pos:[], uv:[], col:[], idx:[]};
+  for (const [key, type] of chunk.blocks){
+    const x = key & 15, z = (key>>4) & 15, y = key >> 8;
+    for (const f of FACES){
+      const nt = getBlockForMesh(x+f.dx, y+f.dy, z+f.dz);
+      if (nt === 'unknown') continue;
+      if (nt === type) continue;
+      for (let i=0;i<4;i++){
+        const c = f.corners[i];
+        const px = x+c[0], py = y+c[1], pz = z+c[2];
+        const shade = 0.55 + 0.45*Math.max(0, f.dx*LIGHT[0]+f.dy*LIGHT[1]+f.dz*LIGHT[2]);
+        m.pos.push(px,py,pz);
+        m.uv.push((i===1||i===2)?1:0, (i>=2)?1:0);
+        m.col.push(shade, shade, shade);
+      }
+      const base = m.pos.length/3 - 4;
+      m.idx.push(base, base+1, base+2, base, base+2, base+3);
+    }
+  }
+  return m;
+}
+
+
+/* ============================== GL SETUP ============================== */
+const canvas = document.getElementById('gl');
+const gl = canvas.getContext('webgl');
+if (!gl){ document.getElementById('message').textContent='WebGL not supported'; throw new Error('no gl'); }
+const fxCanvas = document.getElementById('fx');
+let aspect = 1;
+let tanHalfV = Math.tan((CONFIG.FOV/2)*Math.PI/180);
+let tanHalfH = tanHalfV;
+function resizeCanvas(){
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  fxCanvas.width = window.innerWidth;
+  fxCanvas.height = window.innerHeight;
+  aspect = canvas.width/canvas.height;
+  tanHalfH = tanHalfV*aspect;
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+const vsSrc = `
+attribute vec2 aScreenPos;
+attribute float aDepth;
+attribute vec2 aTex;
+attribute vec3 aColor;
+varying vec2 vTex;
+varying vec3 vColor;
+void main(){
+  vTex = aTex;
+  vColor = aColor;
+  vec4 pos = vec4(aScreenPos, aDepth, 1.0);
+  gl_Position = pos;
+}
+`;
+const fsSrc = `
+precision mediump float;
+varying vec2 vTex;
+varying vec3 vColor;
+uniform sampler2D uTex;
+void main(){
+  vec4 t = texture2D(uTex, vTex);
+  gl_FragColor = vec4(vColor, 1.0) * t;
+}
+`;
+const prog = gl.createProgram();
+gl.attachShader(prog, gl.createShader(gl.VERTEX_SHADER));
+gl.attachShader(prog, gl.createShader(gl.FRAGMENT_SHADER));
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)){
+  console.error(gl.getProgramInfoLog(prog));
+  throw new Error('link failed');
+}
+gl.useProgram(prog);
+
+const aPosLoc = gl.getAttribLocation(prog,'aScreenPos');
+const aDepthLoc = gl.getAttribLocation(prog,'aDepth');
+const aTexLoc = gl.getAttribLocation(prog,'aTex');
+const aColorLoc = gl.getAttribLocation(prog,'aColor');
+const stride = 32;
+function setupAttribs(){
+  gl.enableVertexAttribArray(aPosLoc);
+  gl.vertexAttribPointer(aPosLoc, 2, gl.FLOAT, false, stride, 0);
+  gl.enableVertexAttribArray(aDepthLoc);
+  gl.vertexAttribPointer(aDepthLoc, 1, gl.FLOAT, false, stride, 8);
+  gl.enableVertexAttribArray(aTexLoc);
+  gl.vertexAttribPointer(aTexLoc, 2, gl.FLOAT, false, stride, 12);
+  gl.enableVertexAttribArray(aColorLoc);
+  gl.vertexAttribPointer(aColorLoc, 3, gl.FLOAT, false, stride, 20);
+}
+setupAttribs();
+
+/* atlas */
+const ALL_ITEM_IDS = Object.keys(BLOCKS).concat(Object.keys(TOOL_DEFS));
+const TILE_INDEX = {};
+let tileCount = 0;
+for (const id of ALL_ITEM_IDS){ TILE_INDEX[id] = tileCount++; }
+const atlasCanvas = document.createElement('canvas');
+let atlasW = tileCount*16;
+while (atlasW & (atlasW-1)) atlasW++;
+atlasCanvas.width = atlasW;
+atlasCanvas.height = 16;
+const actx = atlasCanvas.getContext('2d');
+for (let i=0;i<tileCount;i++){ const c = makeSprite(ALL_ITEM_IDS[i]); actx.drawImage(c, i*16, 0); }
+const atlasTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+if (gl.pixelStorei) gl.pixelStorei(gl.UNPACK_POWER_OF_POINT_TWO, true);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, atlasW, 16, 0, gl.RGBA, gl.UNSIGNED_BYTE, atlasCanvas);
+gl.useProgram(prog);
+gl.activeTexture(gl.TEXTURE0);
+gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+const uTexLoc = gl.getUniformLocation(prog, 'uTex');
+gl.uniform1i(uTexLoc, 0);
+
+gl.enable(gl.DEPTH_TEST);
+gl.depthFunc(gl.LESS);
+gl.clearColor(0.53, 0.80, 0.92, 1);
+
+/* ============================== CAMERA / PROJECTION ============================== */
+const cam = {x:0, y:0, z:0, yaw:0, pitch:0};
+let basis = computeBasis();
+function computeBasis(){
+  const cp=Math.cos(cam.pitch), sp=Math.sin(cam.pitch);
+  const cy=Math.cos(cam.yaw), sy=Math.sin(cam.yaw);
+  const f = {x: sy*cp, y: sp, z: cy*cp};
+  const r = normalize3(cross3({x:0, y:1, z:0}, f));
+  const u = normalize3(cross3(f, r));
+  return {f:f, r:r, u:u};
+}
+function projectPoint(px,py,pz){
+  const d = {x:px-cam.x, y:py-cam.y, z:pz-cam.z};
+  const f=basis.f, r=basis.r, u=basis.u;
+  const t = d.x*f.x + d.y*f.y + d.z*f.z;
+  if (t <= 0.01) return null;
+  const rx = d.x*r.x + d.y*r.y + d.z*r.z;
+  const ry = d.x*u.x + d.y*u.y + d.z*u.z;
+  const inv = 1/t;
+  const ndcX = (rx*inv) / tanHalfH;
+  const ndcY = (ry*inv) / tanHalfV;
+  const sx = (ndcX*0.5 + 0.5) * canvas.width;
+  const sy = (0.5 - ndcY*0.5) * canvas.height;
+  return {sx:sx, sy:sy, depth:t};
+}
+
+/* ============================== RENDER DATA BUILD ============================== */
+function chunkTooFar(chunk){
+  const pcx = Math.floor(cam.x/CONFIG.CHUNK), pcz = Math.floor(cam.z/CONFIG.CHUNK);
+  return Math.hypot(chunk.cx - pcx, chunk.cz - pcz) > CONFIG.VIEW_DISTANCE;
+}
+function buildRenderData(){
+  const vdata = [];
+  const idata = [];
+  for (const c of chunks.values()){
+    if (!c.mesh || chunkTooFar(c)) continue;
+    const m = c.mesh;
+    const numQuads = m.idx.length/6;
+    for (let q=0; q<numQuads; q++){
+      const pts = [];
+      let ok = true;
+      for (let i=0;i<4;i++){
+        const vi = q*4+i;
+        const p = projectPoint(m.pos[vi*3], m.pos[vi*3+1], m.pos[vi*3+2]);
+        if (!p){ ok=false; break; }
+        pts.push(p);
+      }
+      if (!ok) continue;
+      for (let i=0;i<4;i++){
+        const vi = q*4+i;
+        const p = pts[i];
+        vdata.push(p.sx, p.sy, p.depth, m.uv[vi*2], m.uv[vi*2+1], m.col[vi*3], m.col[vi*3+1], m.col[vi*3+2]);
+      }
+      const base = (vdata.length/8) - 4;
+      idata.push(base, base+1, base+2, base, base+2, base+3);
+    }
+  }
+  return {vdata:vdata, idata:idata};
+}
+function render(){
+  const data = buildRenderData();
+  if (data.idata.length === 0) return;
+  const count = data.idata.length;
+  const isU16 = count <= 65535;
+  const vbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data.vdata), gl.STATIC_DRAW);
+  const ebo = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, isU16 ? new Uint16Array(data.idata) : new Uint32Array(data.idata), gl.STATIC_DRAW);
+  gl.drawElements(gl.TRIANGLES, count, isU16 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, 0);
+  gl.deleteBuffer(vbo);
+  gl.deleteBuffer(ebo);
+}
+function clearScreen(){
+  gl.clearColor(0.53, 0.80, 0.92, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+}
+
+/* ============================== INPUT ============================== */
+const keys = {};
+let mouseLeft = false, mouseRight = false;
+const invSlots = new Array(36).fill(null);
+let selectedSlot = 0;
+function selectSlot(i){
+  selectedSlot = ((i%36)+36)%36;
+}
+window.addEventListener('keydown', e=>{
+  keys[e.code]=true;
+  if (['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].indexOf(e.code)>=0) e.preventDefault();
+  if (e.code.indexOf('Digit')===0){
+    const n = parseInt(e.code.slice(5),10);
+    if (n>=1 && n<=9) selectSlot(n-1);
+  }
+  if (e.code==='KeyE'){ toggleInventory(); }
+  initAudio();
+});
+window.addEventListener('keyup', e=>{ keys[e.code]=false; });
+canvas.addEventListener('mousedown', e=>{
+  if (e.button===0){ mouseLeft=true; const hit = getMiningTarget(); if (!mining && hit) startMining(hit); }
+  if (e.button===1){ mouseRight=true; tryPlaceBlock(); }
+  initAudio();
+});
+window.addEventListener('mouseup', e=>{
+  if (e.button===0) mouseLeft=false;
+  if (e.button===1) mouseRight=false;
+});
+canvas.addEventListener('contextmenu', e=>e.preventDefault());
+window.addEventListener('mousemove', e=>{
+  if (mouseLeft){
+    cam.yaw -= e.movementX * 0.0025;
+    cam.pitch = clamp(cam.pitch + e.movementY * 0.0025, CONFIG.PITCH_MIN, CONFIG.PITCH_MAX);
+  }
+});
+window.addEventListener('wheel', e=>{
+  if (e.deltaY>0) selectSlot(selectedSlot+1);
+  else if (e.deltaY<0) selectSlot(selectedSlot-1);
+});
+
+/* audio */
+let audioCtx = null;
+function initAudio(){
+  if (!audioCtx){
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) audioCtx = new AC();
+  }
+  if (audioCtx && audioCtx.state==='suspended') audioCtx.resume();
+}
+function playTone(freq,dur,type,vol){
+  if (!audioCtx) return;
+  try{
+    const t=audioCtx.currentTime;
+    const o=audioCtx.createOscillator();
+    const g=audioCtx.createGain();
+    o.type=type;
+    o.frequency.value=freq;
+    g.gain.setValueAtTime(vol,t);
+    g.gain.exponentialRampToValueAtTime(0.001,t+dur);
+    o.connect(g);
+    g.connect(audioCtx.destination);
+    o.start(t);
+    o.stop(t+dur);
+  }catch(e){}
+}
+function sfxBreak(){ playTone(160,0.15,'triangle',0.25); }
+function sfxPlace(){ playTone(220,0.08,'square',0.12); }
+function sfxPickup(){ playTone(520,0.12,'sine',0.2); }
+
+// sentinel
+
+
+/* ============================== PLAYER ============================== */
+const player = {pos:{x:0,y:0,z:0}, vel:{x:0,y:0,z:0}, yaw:0, pitch:0, onGround:false, halfX:0.3, halfY:0.9, halfZ:0.3};
+let jumpQueued = false;
+function columnHeight(x,z){
+  for (let y=0;y<CONFIG.HEIGHT;y++){
+    if (!getBlock(x,y,z)) return y;
+  }
+  return CONFIG.HEIGHT;
+}
+function findSpawn(){
+  for (let x=2; x<CONFIG.CHUNK*2; x+=2){
+    for (let z=2; z<CONFIG.CHUNK*2; z+=2){
+      const h = columnHeight(x,z);
+      if (h>20) return {x:x+0.5, y:h+0.9, z:z+0.5};
+    }
+  }
+  return {x:0.5, y:21.9, z:0.5};
+}
+function spawnPlayer(){
+  const s = findSpawn();
+  player.pos = {x:s.x, y:s.y, z:s.z};
+  cam.x = s.x; cam.z = s.z; cam.y = s.y;
+  cam.yaw = 0; cam.pitch = 0;
+  basis = computeBasis();
+}
+function playerAABB(){
+  return {minX: player.pos.x - player.halfX, minY: player.pos.y - player.halfY, minZ: player.pos.z - player.halfZ,
+          maxX: player.pos.x + player.halfX, maxY: player.pos.y + player.halfY, maxZ: player.pos.z + player.halfZ};
+}
+function blockAABB(x,y,z){
+  return {minX:x, minY:y, minZ:z, maxX:x+1, maxY:y+1, maxZ:z+1, x:x, y:y, z:z, type:getBlock(x,y,z)};
+}
+function boxesOverlap(a,b){
+  return !(a.maxX<=b.minX || a.minX>=b.maxX || a.maxY<=b.minY || a.minY>=b.maxY || a.maxZ<=b.minZ || a.minZ>=b.maxZ);
+}
+function solidBlocksInBox(box){
+  const res = [];
+  const x0=Math.floor(box.minX), x1=Math.floor(box.maxX);
+  const y0=Math.floor(box.minY), y1=Math.floor(box.maxY);
+  const z0=Math.floor(box.minZ), z1=Math.floor(box.maxZ);
+  for (let x=x0;x<=x1;x++) for (let y=y0;y<=y1;y++) for (let z=z0;z<=z1;z++){
+    const b = getBlock(x,y,z);
+    if (b && isSolidBlock(b)){
+      const bb = blockAABB(x,y,z);
+      if (boxesOverlap(box,bb)) res.push(bb);
+    }
+  }
+  return res;
+}
+function resolveAxisCollisions(axis){
+  for (let iter=0; iter<4; iter++){
+    const box = playerAABB();
+    let overlap = null;
+    for (const b of solidBlocksInBox(box)){
+      if (boxesOverlap(box,b)){ overlap=b; break; }
+    }
+    if (!overlap) break;
+    if (axis==='x'){
+      if (overlap.maxX - box.minX < box.maxX - overlap.minX) player.pos.x = overlap.maxX + player.halfX;
+      else player.pos.x = overlap.minX - player.halfX;
+    } else if (axis==='y'){
+      if (overlap.maxY - box.minY < box.maxY - overlap.minY) player.pos.y = overlap.maxY + player.halfY;
+      else player.pos.y = overlap.minY - player.halfY;
+    } else {
+      if (overlap.maxZ - box.minZ < box.maxZ - overlap.minZ) player.pos.z = overlap.maxZ + player.halfZ;
+      else player.pos.z = overlap.minZ - player.halfZ;
+    }
+  }
+}
+function moveAxis(axis, delta){
+  if (delta === 0) return;
+  player.pos[axis] += delta;
+  resolveAxisCollisions(axis);
+}
+function checkGround(){
+  const fx = Math.floor(player.pos.x);
+  const fz = Math.floor(player.pos.z);
+  const feetY = player.pos.y - player.halfY;
+  for (let dx=-1; dx<=1; dx++) for (let dz=-1; dz<=1; dz++){
+    const b = getBlock(fx+dx, Math.floor(feetY)-1, fz+dz);
+    if (b && isSolidBlock(b)){
+      const top = Math.floor(feetY);
+      if (Math.abs(top - feetY) < 0.1) return true;
+    }
+  }
+  return false;
+}
+function updatePlayer(dt){
+  // normalize alternate keys
+  if (keys['ArrowUp'] || keys['Space']){ keys['Space']=true; }
+  if (keys['ArrowLeft']) keys['KeyA']=true;
+  if (keys['ArrowRight']) keys['KeyD']=true;
+  const b = basis;
+  let wx=0, wz=0;
+  if (keys['KeyW']){ wx += b.f.x; wz += b.f.z; }
+  if (keys['KeyS']){ wx -= b.f.x; wz -= b.f.z; }
+  if (keys['KeyD']){ wx += b.r.x; wz += b.r.z; }
+  if (keys['KeyA']){ wx -= b.r.x; wz -= b.r.z; }
+  const wish = normalize3({x:wx, y:0, z:wz});
+  const targetVx = wish.x * CONFIG.MOVE_SPEED;
+  const targetVz = wish.z * CONFIG.MOVE_SPEED;
+  const k = 1 - Math.exp(-CONFIG.ACCEL*dt);
+  player.vel.x += (targetVx - player.vel.x) * k;
+  player.vel.z += (targetVz - player.vel.z) * k;
+  if (!keys['KeyW'] && !keys['KeyS'] && !keys['KeyD'] && !keys['KeyA']){
+    const k2 = Math.max(0, 1 - CONFIG.FRICTION*dt);
+    player.vel.x *= k2;
+    player.vel.z *= k2;
+  }
+  if (keys['Space'] && player.onGround){ jumpQueued = true; player.onGround=false; }
+  let vy = player.vel.y;
+  if (jumpQueued){ vy = CONFIG.JUMP_SPEED; jumpQueued=false; } else { vy -= CONFIG.GRAVITY*dt; }
+  player.vel.y = vy;
+  moveAxis('x', player.vel.x*dt);
+  moveAxis('z', player.vel.z*dt);
+  moveAxis('y', player.vel.y*dt);
+  if (vy <= 0){
+    if (!player.onGround && checkGround()) player.onGround = true;
+  }
+}
+
+/* ============================== RAYCAST ============================== */
+function raycast(origin, dir, maxDist){
+  let x = Math.floor(origin.x), y = Math.floor(origin.y), z = Math.floor(origin.z);
+  const b0 = getBlock(x,y,z);
+  if (b0 && isSolidBlock(b0)) return {x:x, y:y, z:z, dist:0};
+  const stepX = dir.x>0?1:(dir.x<0?-1:0);
+  const stepY = dir.y>0?1:(dir.y<0?-1:0);
+  const stepZ = dir.z>0?1:(dir.z<0?-1:0);
+  const tDeltaX = stepX ? Math.abs(1/dir.x) : Infinity;
+  const tDeltaY = stepY ? Math.abs(1/dir.y) : Infinity;
+  const tDeltaZ = stepZ ? Math.abs(1/dir.z) : Infinity;
+  let tMaxX = stepX ? (stepX>0 ? (x+1-origin.x)/dir.x : (x-origin.x)/dir.x) : Infinity;
+  let tMaxY = stepY ? (stepY>0 ? (y+1-origin.y)/dir.y : (y-origin.y)/dir.y) : Infinity;
+  let tMaxZ = stepZ ? (stepZ>0 ? (z+1-origin.z)/dir.z : (z-origin.z)/dir.z) : Infinity;
+  let t = 0;
+  while (t < maxDist){
+    if (tMaxX < tMaxY && tMaxX < tMaxZ){ x += stepX; t = tMaxX; tMaxX += tDeltaX; }
+    else if (tMaxY < tMaxZ){ y += stepY; t = tMaxY; tMaxY += tDeltaY; }
+    else { z += stepZ; t = tMaxZ; tMaxZ += tDeltaZ; }
+    if (t > maxDist) break;
+    const b = getBlock(x,y,z);
+    if (b && isSolidBlock(b)) return {x:x, y:y, z:z, dist:t};
+  }
+  return null;
+}
+function getMiningTarget(){
+  const eye = {x: player.pos.x, y: player.pos.y + player.halfY, z: player.pos.z};
+  const dir = normalize3(basis.f);
+  return raycast(eye, dir, 8);
+}
+
+/* ============================== MINING ============================== */
+let mining = null;
+function miningTimeFor(type){
+  let t = BLOCKS[type].hardness;
+  const sel = invSlots[selectedSlot];
+  if (sel && TOOL_DEFS[sel.id]){
+    const td = TOOL_DEFS[sel.id];
+    if (td.types.indexOf(type) >= 0) t *= td.mult;
+  }
+  return t;
+}
+function startMining(hit){
+  if (!hit) return;
+  const type = getBlock(hit.x, hit.y, hit.z);
+  if (!type || !isSolidBlock(type)) return;
+  mining = {x:hit.x, y:hit.y, z:hit.z, type:type, t0:performance.now(), total:miningTimeFor(type)};
+}
+function consumeToolDurability(dt){
+  const sel = invSlots[selectedSlot];
+  if (sel && TOOL_DEFS[sel.id]){
+    for (let i=0;i<36;i++){
+      if (invSlots[i] && invSlots[i].id === sel.id){
+        invSlots[i].count = Math.max(0, invSlots[i].count - dt);
+        if (invSlots[i].count <= 0) invSlots[i] = null;
+        break;
+      }
+    }
+  }
+}
+function breakBlock(x,y,z,type){
+  setBlock(x,y,z,null);
+  const base = BLOCKS[type].drops;
+  if (base.length>0){
+    const total = 1 + randInt(2);
+    for (let i=0;i<total;i++) spawnItemDrop(base[randInt(base.length)], x, y, z);
+  }
+  spawnBurst(x+0.5, y+0.5, z+0.5, ITEM_COLORS[type]);
+  showMessage('Mined ' + BLOCKS[type].name);
+  sfxBreak();
+}
+function updateMining(dt){
+  if (!mining) return;
+  consumeToolDurability(dt);
+  const elapsed = (performance.now() - mining.t0)/1000;
+  const p = clamp(elapsed/mining.total, 0, 1);
+  const fill = document.getElementById('miningFill');
+  fill.style.width = (p*100)+'%';
+  if (elapsed >= mining.total){
+    breakBlock(mining.x, mining.y, mining.z, mining.type);
+    mining = null;
+  }
+}
+
+/* ============================== PLACEMENT ============================== */
+function tryPlaceBlock(){
+  const sel = invSlots[selectedSlot];
+  if (!sel) return;
+  if (!BLOCKS[sel.id]) return;
+  const eye = {x: player.pos.x, y: player.pos.y + player.halfY, z: player.pos.z};
+  const dir = normalize3(basis.f);
+  const hit = raycast(eye, dir, 8);
+  if (!hit) return;
+  const dx = Math.abs(dir.x), dy=Math.abs(dir.y), dz=Math.abs(dir.z);
+  let cx,cy,cz;
+  if (dx>=dy && dx>=dz){ cx = hit.x + (dir.x>0?1:-1); cy=hit.y; cz=hit.z; }
+  else if (dy>=dz){ cx=hit.x; cy=hit.y + (dir.y>0?1:-1); cz=hit.z; }
+  else { cx=hit.x; cy=hit.y; cz=hit.z + (dir.z>0?1:-1); }
+  ensureChunk(Math.floor(cx/CONFIG.CHUNK), Math.floor(cz/CONFIG.CHUNK));
+  if (getBlock(cx,cy,cz) !== null) return;
+  setBlock(cx,cy,cz, sel.id);
+  spawnBurst(cx+0.5, cy+0.5, cz+0.5, ITEM_COLORS[sel.id]);
+  showMessage('Placed ' + BLOCKS[sel.id].name);
+  sfxPlace();
+}
+
+// sentinel
+
+
+/* ============================== ITEMS ============================== */
+const items = [];
+function spawnItemDrop(id,x,y,z){
+  items.push({id:id, x:x+0.5, y:y+0.5, z:z+0.5, vy:0});
+}
+function updateItems(dt){
+  for (let i=items.length-1;i>=0;i--){
+    const it = items[i];
+    it.vy -= CONFIG.GRAVITY*dt;
+    it.y += it.vy*dt;
+    const bx = Math.floor(it.x), bz = Math.floor(it.z);
+    for (let yy = Math.floor(it.y); yy >= 0; yy--){
+      const b = getBlock(bx, yy, bz);
+      if (b && isSolidBlock(b)){
+        if (yy+1 >= it.y - 0.001){
+          it.y = yy+1 + 0.3;
+          it.vy = 0;
+        }
+        break;
+      }
+    }
+  }
+}
+function tryPickupItems(){
+  let best=-1, bestD=Infinity;
+  for (let i=0;i<items.length;i++){
+    const it=items[i];
+    const dx=it.x-player.pos.x, dy=it.y-player.pos.y, dz=it.z-player.pos.z;
+    const d=Math.hypot(dx,dy,dz);
+    if (d<bestD){ bestD=d; best=i; }
+  }
+  if (best>=0 && bestD < CONFIG.PICKUP_RADIUS){
+    const it=items[best];
+    addItemToInventory(it.id,1);
+    items.splice(best,1);
+    sfxPickup();
+  }
+}
+
+/* ============================== INVENTORY ============================== */
+function addItemToInventory(id,count){
+  for (let i=0;i<36;i++){
+    if (invSlots[i] && invSlots[i].id===id){
+      const room = CONFIG.MAX_STACK - invSlots[i].count;
+      if (room>0){ invSlots[i].count += Math.min(room,count); return i; }
+    }
+  }
+  for (let i=0;i<36;i++){
+    if (!invSlots[i]){ invSlots[i]={id:id,count:count}; return i; }
+  }
+  return -1;
+}
+function removeItemFromInventory(id){
+  for (let i=0;i<36;i++){
+    if (invSlots[i] && invSlots[i].id===id){
+      invSlots[i].count--;
+      if (invSlots[i].count<=0) invSlots[i]=null;
+      return true;
+    }
+  }
+  return false;
+}
+function selectedItem(){ return invSlots[selectedSlot]; }
+function initInventory(){
+  invSlots[0]={id:'stone',count:10};
+  invSlots[1]={id:'dirt',count:10};
+  invSlots[2]={id:'log',count:5};
+  invSlots[3]={id:'pickaxe',count:1};
+  invSlots[4]={id:'grass',count:5};
+}
+
+/* ============================== PARTICLES ============================== */
+const particles = [];
+function spawnBurst(x,y,z,color){
+  for (let i=0;i<12;i++){
+    const a = rand()*Math.PI*2;
+    const sp = 0.5+rand();
+    particles.push({x:x+(rand()-0.5)*0.4, y:y+(rand()-0.5)*0.4, z:z+(rand()-0.5)*0.4,
+      vx:Math.cos(a)*sp, vy:Math.sin(a)*sp*0.8-0.6, vz:Math.cos(a+1.3)*sp*0.8,
+      life:40+randInt(30), maxLife:40+randInt(30), color:color});
+  }
+}
+function updateParticles(dt){
+  for (let i=particles.length-1;i>=0;i--){
+    const p = particles[i];
+    p.vy -= CONFIG.GRAVITY*dt;
+    p.x += p.vx*dt;
+    p.y += p.vy*dt;
+    p.z += p.vx*dt;
+    p.life--;
+    if (p.life<=0) particles.splice(i,1);
+  }
+}
+function drawFx(){
+  const fctx = fxCanvas.getContext('2d');
+  fctx.clearRect(0,0,fxCanvas.width,fxCanvas.height);
+  for (const it of items){
+    const sp = projectPoint(it.x, it.y, it.z);
+    if (!sp) continue;
+    const texX = TILE_INDEX[it.id]*16;
+    fctx.drawImage(atlasCanvas, texX, 0, 16, 16, sp.sx-8, sp.sy-8, 16, 16);
+  }
+  for (const p of particles){
+    const sp = projectPoint(p.x, p.y, p.z);
+    if (!sp) continue;
+    fctx.beginPath();
+    fctx.arc(sp.sx, sp.sy, 2.5, 0, Math.PI*2);
+    fctx.fillStyle = p.color;
+    fctx.globalAlpha = clamp(p.life/(p.maxLife||1), 0, 1);
+    fctx.fill();
+  }
+  fctx.globalAlpha = 1;
+}
+
+/* ============================== UI ============================== */
+function showMessage(msg){
+  const el = document.getElementById('message');
+  el.textContent = msg;
+  clearTimeout(window._msgTimer);
+  window._msgTimer = setTimeout(function(){ el.textContent=''; }, 1500);
+}
+function toggleInventory(){
+  const panel = document.getElementById('inventoryPanel');
+  if (panel.style.display==='none'){ panel.style.display='block'; renderUI(); }
+  else { panel.style.display='none'; }
+}
+function slotHTML(i){
+  const s = invSlots[i];
+  if (!s) return '<div class="slot"></div>';
+  const col = ITEM_COLORS[s.id] || [0.5,0.5,0.5];
+  let inner = '<span style="color:#fff;text-shadow:0 1px 1px #000">' + s.id.charAt(0).toUpperCase() + '</span>';
+  if (s.count>1) inner += ' <span style="color:#ddd">'+s.count+'</span>';
+  return '<div class="slot' + (i===selectedSlot?' selected':'') + '" data-i="'+i+'">' + inner + '</div>';
+}
+function renderUI(){
+  const hud = document.getElementById('hud');
+  if (hud){
+    const sel = invSlots[selectedSlot];
+    if (sel){
+      const def = BLOCKS[sel.id] ? BLOCKS[sel.id] : TOOL_DEFS[sel.id];
+      hud.textContent = def ? def.name : '';
+    } else {
+      hud.textContent = 'Empty';
+    }
+  }
+  const hotbar = document.getElementById('hotbar');
+  let html = '';
+  for (let i=0;i<9;i++) html += slotHTML(i);
+  hotbar.innerHTML = html;
+  const panel = document.getElementById('inventoryPanel');
+  if (panel.style.display==='none') return;
+  let html2 = '<div style="font-size:14px;margin-bottom:8px;">Inventory <span id="closeInv" style="cursor:pointer">&#10005;</span></div><div class="invGrid">';
+  for (let i=9;i<36;i++) html2 += slotHTML(i);
+  html2 += '</div>';
+  panel.innerHTML = html2;
+  const slots = panel.querySelectorAll('.slot');
+  for (let i=0;i<slots.length;i++){
+    slots[i].addEventListener('click', function(){
+      selectSlot(parseInt(this.getAttribute('data-i'),10));
+      toggleInventory();
+    });
+  }
+  const ci = document.getElementById('closeInv');
+  if (ci) ci.onclick = function(){ toggleInventory(); };
+}
+function updateMiningUI(){
+  const el = document.getElementById('miningBar');
+  if (mining){ el.style.display='block'; } else { el.style.display='none'; }
+  const fill = document.getElementById('miningFill');
+  if (mining){
+    const elapsed = (performance.now() - mining.t0)/1000;
+    const p = clamp(elapsed/mining.total, 0, 1);
+    fill.style.width = (p*100)+'%';
+  } else { fill.style.width='0%'; }
+}
+
+/* ============================== CHUNK STREAMING ============================== */
+function ensureChunksAround(){
+  const pcx = Math.floor(cam.x/CONFIG.CHUNK), pcz = Math.floor(cam.z/CONFIG.CHUNK);
+  for (let dx=-CONFIG.GEN_DISTANCE; dx<=CONFIG.GEN_DISTANCE; dx++){
+    for (let dz=-CONFIG.GEN_DISTANCE; dz<=CONFIG.GEN_DISTANCE; dz++){
+      if (Math.hypot(dx,dz) > CONFIG.GEN_DISTANCE) continue;
+      ensureChunk(pcx+dx, pcz+dz);
+    }
+  }
+  rebuildStaleMeshes();
+}
+
+/* ============================== MAIN LOOP ============================== */
+initInventory();
+ensureChunksAround();
+spawnPlayer();
+let lastTime = performance.now();
+function gameLoop(t){
+  const dt = Math.min(0.05, (t-lastTime)/1000);
+  lastTime = t;
+  ensureChunksAround();
+  cam.x = player.pos.x; cam.y = player.pos.y; cam.z = player.pos.z;
+  basis = computeBasis();
+  updatePlayer(dt);
+  updateMining(dt);
+  updateItems(dt);
+  tryPickupItems();
+  updateParticles(dt);
+  drawFx();
+  clearScreen();
+  render();
+  renderUI();
+  updateMiningUI();
+  requestAnimationFrame(gameLoop);
+}
+requestAnimationFrame(gameLoop);
+</script>
+</body>
+</html>
