@@ -44,8 +44,8 @@ Run A оценивает автоматический судья: `Score = (0,7 
 |---|---:|
 | Строк в таблице | 284 |
 | HTML-файлов на диске | 284 |
-| Корректные непустые результаты | 269 |
-| Корректные плейсхолдеры (0 байт) | 15 |
+| Корректные непустые результаты | 270 |
+| Корректные плейсхолдеры (0 байт) | 14 |
 | Контент без времени | 0 |
 | Время без контента | 0 |
 | Строк без файла | 0 |
@@ -296,7 +296,7 @@ Run A оценивает автоматический судья: `Score = (0,7 
 | 226 | OpenAI | GPT 6.2 Sol | 7:13 | `openai/gpt/gpt-6-2-sol.html` | 43170 | READY |
 | 227 | OpenAI | GPT 6.2 Sol Medium | 8:02 | `openai/gpt/gpt-6-2-sol-medium.html` | 39439 | READY |
 | 228 | OpenAI | GPT 6.2 Sol Extra High | 23:50 | `openai/gpt/gpt-6-2-sol-extra-high.html` | 89426 | READY |
-| 229 | OpenAI | GPT 6.2 Sol Max | пусто | `openai/gpt/gpt-6-2-sol-max.html` | 0 | PLACEHOLDER |
+| 229 | OpenAI | GPT 6.2 Sol Max | 30:48 | `openai/gpt/gpt-6-2-sol-max.html` | 130139 | READY |
 | 230 | OpenAI | GPT 6.2 Astra | 3:25 | `openai/gpt/gpt-6-2-astra.html` | 18937 | READY |
 | 231 | OpenAI | GPT 6.2 Astra Medium | пусто | `openai/gpt/gpt-6-2-astra-medium.html` | 0 | PLACEHOLDER |
 | 232 | OpenAI | GPT 6.2 Astra Extra High | пусто | `openai/gpt/gpt-6-2-astra-extra-high.html` | 0 | PLACEHOLDER |
