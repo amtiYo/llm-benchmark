@@ -53,19 +53,20 @@ export function perfScore(p) {
   return { normal, loading, errors, total: normal + loading + errors };
 }
 
-// Без этого играть нельзя: «нет» хотя бы в одном пункте ставит потолок на итог, сколько бы систем ни было сверху.
-export const CORE = ['world_solid', 'block_break', 'block_place', 'walk_jump', 'look'];
-export const BROKEN_CAP = 40, BONUS_MAX = 10;
+// Потолок итога, если сломано главное: меню и текстуры не спасают игру, в которую нельзя играть.
+// 10: нет цельного мира, ходьбы или камеры. 30: мир есть, но блоки не ломаются или не ставятся.
+export const CAPS = { world_solid: 10, walk_jump: 10, look: 10, block_break: 30, block_place: 30 };
+export const BONUS_MAX = 10;
 
 export function score(promptId, rep, perf) {
   const sum = (sec) => CHECKS.filter((c) => c[1] === sec).reduce((a, [id, , pts]) => a + pts * VAL[rep.checks[id].answer], 0);
   const mechanics = sum('mechanics'), visual = sum('visual'), opt = perfScore(perf);
   const bonusRaw = rep.extras.reduce((a, e) => a + SIZES[e.size][0] * (e.works === 'yes' ? 1 : 0.5), 0);
-  const broken = CORE.filter((id) => rep.checks[id].answer === 'no'), withBonus = PROMPTS[promptId].bonus;
+  const broken = Object.keys(CAPS).filter((id) => rep.checks[id].answer === 'no'), withBonus = PROMPTS[promptId].bonus;
   let percent = null;
   if (opt) {
     percent = 100 * (mechanics + visual + opt.total + (withBonus ? Math.min(bonusRaw, BONUS_MAX) : 0)) / (30 + (withBonus ? BONUS_MAX : 0));
-    if (broken.length) percent = Math.min(percent, BROKEN_CAP);
+    percent = Math.min(percent, ...broken.map((id) => CAPS[id]));
     percent = Math.round(percent);
   }
   return {
