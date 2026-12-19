@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { Game } from './game.mjs';
@@ -57,11 +57,14 @@ async function agent({ role, out, dir, slug, prompt, cli, model, effort, more = 
   const r = await new Promise((ok) => {
     const p = spawn(cmd, args, { cwd, env: { ...base, ...extra } }), log = fs.createWriteStream(path.join(dir, `${out}-agent.log`)); let text = '';
     p.stdout.on('data', (d) => { text += d; log.write(d); }); p.stderr.on('data', (d) => log.write(d));
-    const kill = setTimeout(() => p.kill(), (role === 'pair' ? 75 : 45) * 60000);
+    const kill = setTimeout(() => p.kill(), (role === 'pair' ? 75 : more.QUICK ? 15 : 45) * 60000);
     p.on('error', (e) => log.write(String(e))); p.on('close', (code) => { clearTimeout(kill); log.end(); ok({ code, text }); });
     p.stdin.end(stdin);
   });
-  srv?.kill(); let cost; try { cost = JSON.parse(r.text).total_cost_usd; } catch {}
+  srv?.kill();
+  // Зависшая игра не даёт закрыть свой браузер, и он остаётся грузить видеокарту. Папка home своя у каждого прогона, чужие браузеры не заденет.
+  spawnSync('pkill', ['-9', '-f', `${home}/playwright_`]);
+  let cost; try { cost = JSON.parse(r.text).total_cost_usd; } catch {}
   return { code: r.code, sec: Math.round((Date.now() - t) / 1000), cost, text: r.text.slice(-1500) };
 }
 
