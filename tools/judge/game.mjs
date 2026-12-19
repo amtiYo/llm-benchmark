@@ -42,7 +42,7 @@ export class Game {
 
   async open() {
     this.srv = http.createServer((q, r) => {
-      if (q.url === '/') { r.setHeader('content-type', 'text/html; charset=utf-8'); r.end(this.html); }
+      if (q.url.split('?')[0] === '/') { r.setHeader('content-type', 'text/html; charset=utf-8'); r.end(this.html); }
       else { r.statusCode = 404; r.end(); }
     });
     await new Promise((ok) => this.srv.listen(0, '127.0.0.1', ok));
