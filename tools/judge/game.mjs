@@ -8,9 +8,12 @@ export const W = 1280, H = 720;
 // Считаем кадры, звуки и ошибки внутри страницы. Игру это не меняет.
 const PROBE = () => {
   const J = (window.__judge = { frames: [], rec: false, sounds: 0 });
-  let last = 0;
-  const tick = (t) => { if (J.rec && last) J.frames.push(t - last); last = t; requestAnimationFrame(tick); };
-  requestAnimationFrame(tick);
+  let last = 0; const own = window.requestAnimationFrame.bind(window);
+  const tick = (t) => { if (J.rec && last) J.frames.push(t - last); last = t; own(tick); };
+  own(tick);
+  // Сколько кадров заказала сама игра: если счётчик встал, её цикл умер
+  J.loops = 0;
+  window.requestAnimationFrame = (f) => { J.loops++; return own(f); };
   for (const n of ['OscillatorNode', 'AudioBufferSourceNode']) {
     const p = window[n]?.prototype; if (!p) continue;
     const owner = Object.prototype.hasOwnProperty.call(p, 'start') ? p : Object.getPrototypeOf(p);
