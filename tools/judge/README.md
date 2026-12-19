@@ -41,12 +41,11 @@ Score = (0,7 × Impression + 0,2 × Depth + 0,1 × Reliability) × (0,5, есл�
 Нужны `npm i` в этой папке и токен Claude в `~/.bench-profiles/claude/oauth-token` (другое место: `BENCH_PROFILES`).
 
 ```sh
-node tools/judge/judge.mjs --only scout,perf A-P3:kimi/kimi-k3   # карта, настройка ходьбы и FPS
-node tools/judge/walk.mjs A-P3:kimi/kimi-k3                      # ходьба
-node tools/judge/judge.mjs --only judge A-P3:kimi/kimi-k3        # баллы
+node tools/judge/judge.mjs A-P3:kimi/kimi-k3 A-P3:alibaba/qwen4-max   # всё сразу: карта, FPS, ходьба, баллы
+node tools/judge/judge.mjs --only judge A-P3:kimi/kimi-k3             # повторить один этап
 ```
 
-Игр можно перечислить несколько, одновременно идут три (`--jobs`). Восемь игр заняли 47 минут. Одна сессия судьи стоит $0,86–3,13 в пересчёте на цены API, разведка отдельно.
+Игры идут конвейером, одновременно шесть (`--jobs`), каждая по своим этапам. FPS меряется по одной игре за раз, плохой замер повторяется. Одна игра вместе с разведкой стоит около $5 в пересчёте на цены API.
 
 Если две игры ближе 3 баллов, их можно сравнить напрямую в обоих порядках: `--only pair` и ровно две игры. С моделью этот режим ещё не запускали.
 

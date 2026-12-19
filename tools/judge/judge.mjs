@@ -2,9 +2,9 @@
 // Автооценка игр Run A, правила v3. Судит один Claude; GPT только по прямой просьбе человека: --judges claude,gpt.
 // Если две игры ближе 3 баллов: --only pair с ровно двумя играми, судья сравнивает их в обоих порядках.
 // Ходьбу отдельно проверяет walk.mjs: если она сломана, балл режется вдвое.
-//   node tools/judge/judge.mjs [--jobs 3] [--judges claude,gpt] [--runs 1] [--only scout,perf,judge|pair]
+//   node tools/judge/judge.mjs [--jobs 6] [--judges claude,gpt] [--runs 1] [--only scout,perf,walk,judge|pair]
 //                              [--out ~/bench-runs/judge] A-P3:vendor/slug …
-// Разведчик читает код и даёт карту → скрипт меряет FPS → судья играет, не видя кода и автора.
+// Разведчик читает код и даёт карту → скрипты меряют FPS и проверяют ходьбу → судья играет, не видя кода и автора.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,8 +17,8 @@ import { PARTS, PROMPTS, total, margin, walkBroken } from './rubric.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '../..'), HOME = os.homedir();
 const PROFILES = process.env.BENCH_PROFILES || path.join(HOME, '.bench-profiles');
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: {
-  jobs: { type: 'string', default: '3' }, judges: { type: 'string', default: 'claude' }, runs: { type: 'string', default: '1' },
-  only: { type: 'string', default: 'scout,perf,judge' }, out: { type: 'string', default: path.join(HOME, 'bench-runs/judge') }, prompt: { type: 'string' } } });
+  jobs: { type: 'string', default: '6' }, judges: { type: 'string', default: 'claude' }, runs: { type: 'string', default: '1' },
+  only: { type: 'string', default: 'scout,perf,walk,judge' }, out: { type: 'string', default: path.join(HOME, 'bench-runs/judge') }, prompt: { type: 'string' } } });
 const only = o.only.split(','), MAX ={ scout: 60, judge: 70, pair: 110 };
 const JUDGES = {
   claude: { cli: 'claude', model: 'claude-opus-5-5', effort: 'high' },
@@ -93,15 +93,24 @@ const items = positionals.map((it) => {
 });
 const has = (d, f) => fs.existsSync(path.join(d, f));
 
-if (only.includes('scout')) await pool(items.map(({ slug, dir }) => async () => {
+async function scout({ slug, dir }) {
   fs.rmSync(path.join(dir, 'map.json'), { force: true }); fs.rmSync(path.join(dir, 'scout-log.jsonl'), { force: true });
   const r = await agent({ role: 'scout', out: 'scout', dir, slug, prompt: fs.readFileSync(path.join(HERE, 'scout.md'), 'utf8'), cli: 'claude', model: 'claude-opus-5-5', effort: 'medium' });
   console.log(slug, 'разведка', r.sec, 'с', has(dir, 'map.json') ? (has(dir, 'walk.json') ? (json(path.join(dir, 'walk.json')).checked ? 'ходьба настроена' : 'НАСТРОЙКА ХОДЬБЫ НЕ ПРОШЛА ПРОВЕРКУ') : 'НЕТ walk.json') : `НЕТ КАРТЫ: ${r.text.slice(-300)}`);
-}), +o.jobs);
-if (only.includes('perf')) for (const { slug, dir } of items) if (has(dir, 'map.json')) { const p = await perf(dir); fs.writeFileSync(path.join(dir, 'perf.json'), JSON.stringify(p, null, 1)); console.log(slug, 'замер:', perfText(p)); }
-if (only.includes('judge')) {
-  const jobs = [];
-  for (let run = 1; run <= +o.runs; run++) for (const name of o.judges.split(',')) for (const { pid, slug, dir } of items) jobs.push(async () => {
+}
+// FPS меряем по одной игре. Соседние игры почти не мешают, но случайный рывок бывает: плохой замер повторяем и берём лучший.
+let measuring = Promise.resolve();
+const measure = ({ slug, dir }) => (measuring = measuring.then(async () => {
+  const clean = (p) => p.ok && p.still.avg > 58 && p.walk.avg > 58 && p.still.longPerMin + p.walk.longPerMin < 2, rank = (p) => (p.ok ? p.still.avg + p.walk.avg - p.still.longPerMin - p.walk.longPerMin : -1e9);
+  let p = await perf(dir); if (!clean(p)) { const q = await perf(dir); if (rank(q) > rank(p)) p = q; }
+  fs.writeFileSync(path.join(dir, 'perf.json'), JSON.stringify(p, null, 1)); console.log(slug, 'замер:', perfText(p));
+}).catch((e) => console.log(slug, 'замер не удался:', e.message)));
+const walkTest = ({ pid, slug, dir }) => new Promise((ok) => {
+  fs.rmSync(path.join(dir, 'walk-result.json'), { force: true });
+  if (!has(dir, 'walk.json')) { console.log(slug, 'ходьба не проверена: нет walk.json'); return ok(); }
+  spawn(process.execPath, [path.join(HERE, 'walk.mjs'), '--out', o.out, `${pid}:${slug}`], { stdio: ['ignore', 'inherit', 'inherit'] }).on('close', ok);
+});
+async function judge({ pid, slug, dir }, name, run) {
     if (!has(dir, 'map.json')) return console.log(slug, 'нет карты');
     const out = `v2-${name}-${run}`; for (const f of [`${out}.json`, `${out}-log.jsonl`]) fs.rmSync(path.join(dir, f), { force: true });
     const prompt = o.prompt || fill(fs.readFileSync(path.join(HERE, 'judge.md'), 'utf8'), { PROMPT_ID: pid, PROMPT: fs.readFileSync(path.join(HERE, '../prompts', `${pid}.txt`), 'utf8').trim(), NOTE: PROMPTS[pid], MAX: MAX.judge,
@@ -110,9 +119,15 @@ if (only.includes('judge')) {
     if (!has(dir, `${out}.json`)) return console.log(slug, name, r.sec, 'с НЕ СДАЛ:', r.text.slice(-600));
     const s = json(path.join(dir, `${out}.json`)), walk = has(dir, 'walk-result.json') ? json(path.join(dir, 'walk-result.json')) : null;
     console.log(slug, name, `${r.sec} с`, r.cost ? `$${r.cost.toFixed(2)}` : '', `→ ${total(s, walk)}${!walk ? ' (ходьба не проверена)' : walkBroken(walk) ? ' (ходьба сломана)' : ''}:`, Object.keys(PARTS).map((k) => `${k} ${s[k].score}`).join(', '), `; точек ${s.visited.one}${s.covered ? '' : ', НЕ ЗАСЧИТЫВАТЬ: карта не обойдена'}`);
-  });
-  await pool(jobs, +o.jobs);
 }
+
+// Конвейер: каждая игра идёт по своим этапам, не дожидаясь остальных. Одновременно --jobs игр.
+await pool(items.map((it) => async () => {
+  if (only.includes('scout')) await scout(it);
+  if (!has(it.dir, 'map.json')) return only.includes('pair') || console.log(it.slug, 'нет карты, дальше не иду');
+  await Promise.all([only.includes('perf') && measure(it), only.includes('walk') && walkTest(it)]);
+  if (only.includes('judge')) for (let run = 1; run <= +o.runs; run++) for (const name of o.judges.split(',')) await judge(it, name, run);
+}), +o.jobs);
 if (only.includes('pair')) {
   if (items.length !== 2 || items[0].pid !== items[1].pid) throw new Error('для pair нужны ровно две игры с одним промптом');
   const pid = items[0].pid, dir = path.join(o.out, `pair--${items.map((i) => i.slug.split('/').pop()).sort().join('--')}`), jobs = []; fs.mkdirSync(dir, { recursive: true });
