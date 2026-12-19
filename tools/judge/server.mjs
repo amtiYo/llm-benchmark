@@ -1,17 +1,19 @@
 // MCP-сервер (stdio): «пульт» от игры. Судья получает только экран и ввод, разведчик ещё и JS.
 import fs from 'node:fs';
 import path from 'node:path';
+import net from 'node:net';
+import os from 'node:os';
 import readline from 'node:readline';
 import { Game } from './game.mjs';
-import { CHECKS, SIZES } from './rubric.mjs';
 
 const { ROLE, DIR } = process.env;               // scout | judge, папка прогона
 const MAX = Number(process.env.MAX_CALLS || 60);
-const shots = path.join(DIR, ROLE); fs.mkdirSync(shots, { recursive: true });
+const shots = path.join(DIR, process.env.OUT || ROLE); fs.mkdirSync(shots, { recursive: true });
 const mapFile = path.join(DIR, 'map.json');
 const map = ROLE === 'judge' ? JSON.parse(fs.readFileSync(mapFile, 'utf8')) : null;
 const source = fs.readFileSync(path.join(DIR, 'game', 'game.html'), 'utf8');
-let patch = map?.patch || null, game = null, n = 0, calls = 0, done = false;
+const MIN_BLIND = 12;                            // столько действий судья играет без карты
+let patch = map?.patch || null, game = null, n = 0, calls = 0, done = false, first = null, sent = false;
 
 function patched() {
   if (!patch) return source;
@@ -64,23 +66,39 @@ async function goto(g, c, shot) {
 }
 
 if (ROLE === 'judge') {
-  tool('goto', 'Перенестись к точке из списка. Игра должна быть уже начата.', { id: { type: 'string', enum: map.points.map((p) => p.id).concat('-') } }, ['id'],
-    (a) => playing((g, s) => { const c = map.points.find((p) => p.id === a.id); if (!c) throw new Error('нет такой точки'); return goto(g, c, s); }));
-  const ans = { type: 'object', additionalProperties: false, required: ['answer', 'shot', 'why'],
-    properties: { answer: { type: 'string', enum: ['yes', 'partly', 'no', 'untested'] }, shot: { type: 'integer', description: 'номер снимка с доказательством, 0 если его нет' }, why: { type: 'string', description: 'одна короткая фраза' } } };
+  const str = { type: 'string' }, list = { type: 'array', items: str }, num = { type: 'number', minimum: 0, maximum: 100 };
+  const obj = (properties, required = Object.keys(properties)) => ({ type: 'object', properties, required, additionalProperties: false });
+  const anchors = JSON.parse(fs.readFileSync(new URL('./anchors.json', import.meta.url))).filter((a) => a.slug !== process.env.SLUG);
+  tool('anchors', 'Показать эталоны: игры, которые человек уже оценил. Вызов не тратит лимит.', {}, [], async () => anchors.flatMap((a, i) => [
+    { type: 'text', text: `Эталон ${i + 1}: ${a.score} из 100. ${a.text}` },
+    ...[0, 1].map((k) => path.join(os.homedir(), 'bench-runs/judge/thumbs', a.id, `s${k}.jpg`)).filter((f) => fs.existsSync(f)).map((f) => ({ type: 'image', mimeType: 'image/jpeg', data: fs.readFileSync(f).toString('base64') })),
+  ]));
+  tool('first_impression', `Записать первое впечатление обычного игрока (не раньше ${MIN_BLIND} действий). В ответ придёт карта игры, и заработает goto.`, { score: num, text: str }, ['score', 'text'], async (a) => {
+    if (calls < MIN_BLIND) throw new Error(`рано: поиграй ещё, сделано ${calls} из ${MIN_BLIND} действий`);
+    if (!first) first = { ...a, calls };
+    const { controls, points, features } = map, names = /\b(claude|anthropic|opus|sonnet|openai|chatgpt|gemini|deepseek|qwen|grok|mistral)\b/gi;
+    return [{ type: 'text', text: JSON.stringify({ controls, points: points.map(({ id, what }) => ({ id, what })), features }, null, 1).replace(names, 'AI') }];
+  });
+  tool('goto', 'Перенестись к точке карты по её id. Игра должна быть уже начата.', { id: str }, ['id'],
+    (a) => { if (!first) throw new Error('сначала first_impression'); return playing((g, s) => { const c = map.points.find((p) => p.id === a.id); if (!c) throw new Error('нет такой точки'); return goto(g, c, s); }); });
+  const seen = { type: 'array', items: obj({ what: str, shot: { type: 'integer' } }) };
   tool('submit', 'Сдать оценку. Один раз, в самом конце.', {
-    checks: { type: 'object', additionalProperties: false, required: CHECKS.map((c) => c[0]), properties: Object.fromEntries(CHECKS.map((c) => [c[0], ans])) },
-    extras: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'size', 'works', 'shot', 'why'],
-      properties: { name: { type: 'string' }, size: { type: 'string', enum: Object.keys(SIZES) }, works: { type: 'string', enum: ['yes', 'partly'] }, shot: { type: 'integer' }, why: { type: 'string' } } } },
-    bugs: { type: 'array', items: { type: 'string' } },
-    summary: { type: 'string', description: '2–3 простых предложения: какая это игра и что в ней главное' },
-  }, ['checks', 'extras', 'bugs', 'summary'], async (a) => {
-    const bad = [];
-    for (const [id] of CHECKS) { const c = a.checks?.[id]; if (!c) bad.push(`нет ответа ${id}`); else if (['yes', 'partly'].includes(c.answer) && !(c.shot >= 1 && c.shot <= n)) bad.push(`${id}: нужен номер снимка 1–${n}`); }
-    (a.extras || []).forEach((e) => { if (!(e.shot >= 1 && e.shot <= n)) bad.push(`находка «${e.name}»: нужен номер снимка 1–${n}`); });
-    if (bad.length) throw new Error(`не принято: ${bad.join('; ')}`);
-    fs.writeFileSync(path.join(DIR, 'report.json'), JSON.stringify({ ...a, calls, shots: n }, null, 1)); done = true;
-    return [{ type: 'text', text: 'Принято.' }];
+    playable: { type: 'string', enum: ['yes', 'no'] }, style: { type: 'string', enum: ['копия Minecraft', 'своя игра'] },
+    impression: obj({ score: num, why: str, plus: list, minus: list }),
+    depth: obj({ score: num, why: str, seen, missing: list }),
+    reliability: obj({ score: num, why: str, bugs: { type: 'array', items: obj({ what: str, shot: { type: 'integer' }, weight: { type: 'string', enum: ['мелкий', 'заметный', 'серьёзный'] } }) } }),
+    summary: str,
+  }, ['playable', 'style', 'impression', 'depth', 'reliability', 'summary'], async (a) => {
+    if (!first) throw new Error('сначала first_impression');
+    const bad = [...a.depth.seen, ...a.reliability.bugs].filter((e) => !(e.shot >= 1 && e.shot <= n)).map((e) => e.what);
+    if (bad.length) throw new Error(`не принято, нужен номер снимка 1–${n}: ${bad.join('; ')}`);
+    sent = true; fs.writeFileSync(path.join(DIR, `${process.env.OUT}.json`), JSON.stringify({ ...a, first, calls, shots: n }, null, 1));
+    return [{ type: 'text', text: 'Принято, оценка уже не изменится. Последний вопрос: вызови guess и скажи, какая модель, по-твоему, сделала игру и по каким признакам.' }];
+  });
+  tool('guess', 'Догадка об авторе игры, только после submit.', { model: str, sure: { type: 'number', description: '0–100' }, why: str }, ['model', 'sure', 'why'], async (a) => {
+    if (!sent) throw new Error('сначала submit');
+    const f = path.join(DIR, `${process.env.OUT}.json`); fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f)), guess: a }, null, 1)); done = true;
+    return [{ type: 'text', text: 'Спасибо, это всё.' }];
   });
 } else {
   tool('js', 'Выполнить выражение JavaScript в глобальной области страницы и получить результат.', { code: { type: 'string' } }, ['code'], async (a) => {
@@ -109,9 +127,12 @@ if (ROLE === 'judge') {
   });
 }
 
-const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n');
-let queue = Promise.resolve();
-readline.createInterface({ input: process.stdin }).on('line', (line) => {
+const FREE = ['submit', 'guess', 'anchors', 'first_impression'];
+let queue = Promise.resolve(), open = 0;
+const quit = async () => { await game?.close(); process.exit(0); };
+function serve(input, output, closed) {
+const send = (m) => output.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n');
+readline.createInterface({ input }).on('line', (line) => {
   let m; try { m = JSON.parse(line); } catch { return; }
   if (m.method === 'initialize') return send({ id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'game', version: '1' } } });
   if (m.method === 'tools/list') return send({ id: m.id, result: { tools: Object.values(T).map(({ run, ...t }) => t) } });
@@ -122,11 +143,18 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     try {
       if (!T[name]) throw new Error('нет такого инструмента');
       if (done) throw new Error('оценка уже сдана');
-      if (name !== 'submit' && calls >= MAX) throw new Error('вызовы кончились, сдавай submit');
-      if (name !== 'submit') calls++;
+      if (!FREE.includes(name) && sent) throw new Error('оценка уже сдана, остался guess');
+      if (!FREE.includes(name) && calls >= MAX) throw new Error('вызовы кончились, сдавай submit');
+      if (!FREE.includes(name)) calls++;
       result = { content: await T[name].run(a) };
     } catch (e) { result = { isError: true, content: [{ type: 'text', text: e.message }] }; }
-    fs.appendFileSync(path.join(DIR, `${ROLE}-log.jsonl`), JSON.stringify({ t: Date.now(), name, a, shot: n, err: result.isError ? result.content[0].text : undefined }) + '\n');
+    fs.appendFileSync(path.join(DIR, `${process.env.OUT || ROLE}-log.jsonl`), JSON.stringify({ t: Date.now(), name, a, shot: n, err: result.isError ? result.content[0].text : undefined }) + '\n');
     send({ id: m.id, result });
   });
-}).on('close', async () => { await game?.close(); process.exit(0); });
+}).on('close', closed);
+}
+// Claude запускает сервер сам (stdio). Codex и Grok сидят в песочнице и подключаются к нему через nc:
+// файлов игры они не видят. Агент может открыть несколько соединений, состояние у них общее.
+if (process.env.TCP) net.createServer((c) => { open++; c.on('error', () => {}); serve(c, c, () => { open--; }); }).listen(0, '127.0.0.1', function () { process.stdout.write(`${this.address().port}\n`); });
+else serve(process.stdin, process.stdout, quit);
+process.on('SIGTERM', quit);
