@@ -2,7 +2,7 @@
 // Автооценка игр Run A, правила v3. Судит один Claude; GPT только по прямой просьбе человека: --judges claude,gpt.
 // Если две игры ближе 3 баллов: --only pair с ровно двумя играми, судья сравнивает их в обоих порядках.
 // Ходьбу отдельно проверяет walk.mjs: если она сломана, балл режется вдвое.
-//   node tools/judge/judge.mjs [--jobs 6] [--judges claude,gpt] [--runs 1] [--only scout,perf,walk,judge|pair]
+//   node tools/judge/judge.mjs [--jobs 6] [--judges claude,gpt] [--runs 1] [--only scout,perf,walk,judge|pair|quick]
 //                              [--out ~/bench-runs/judge] A-P3:vendor/slug …
 // Разведчик читает код и даёт карту → скрипты меряют FPS и проверяют ходьбу → судья играет, не видя кода и автора.
 import fs from 'node:fs';
@@ -12,14 +12,14 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { Game } from './game.mjs';
-import { PARTS, PROMPTS, total, margin, walkBroken } from './rubric.mjs';
+import { PARTS, PROMPTS, total, margin, walkBroken, WALK_FACTOR } from './rubric.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '../..'), HOME = os.homedir();
 const PROFILES = process.env.BENCH_PROFILES || path.join(HOME, '.bench-profiles');
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: {
   jobs: { type: 'string', default: '6' }, judges: { type: 'string', default: 'claude' }, runs: { type: 'string', default: '1' },
   only: { type: 'string', default: 'scout,perf,walk,judge' }, out: { type: 'string', default: path.join(HOME, 'bench-runs/judge') }, prompt: { type: 'string' } } });
-const only = o.only.split(','), MAX ={ scout: 60, judge: 70, pair: 110 };
+const only = o.only.split(','), MAX ={ scout: 60, judge: 70, pair: 110, quick: 18 };
 const JUDGES = {
   claude: { cli: 'claude', model: 'claude-opus-5-5', effort: 'high' },
   gpt: { cli: 'codex', model: 'gpt-6.3-astra', effort: 'high' },
@@ -33,7 +33,7 @@ const SANDBOX = (rw) => `(version 1)(allow default)(deny file-read* file-write* 
 
 async function agent({ role, out, dir, slug, prompt, cli, model, effort, more = {} }) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'judge-')), work = path.join(home, 'work'); fs.mkdirSync(work);
-  const env = { ROLE: role, OUT: out, DIR: dir, SLUG: slug, MAX_CALLS: String(MAX[role]), HOME, PATH: process.env.PATH, ...more };
+  const env = { ROLE: role, OUT: out, DIR: dir, SLUG: slug, MAX_CALLS: String(MAX[more.QUICK ? 'quick' : role]), HOME, PATH: process.env.PATH, ...more };
   const server = [path.join(HERE, 'server.mjs')], base = { PATH: process.env.PATH, HOME: home, TMPDIR: home, LANG: 'ru_RU.UTF-8' };
   let srv, cmd, args, cwd = work, extra = {}, stdin = prompt;
   if (cli !== 'claude') {
@@ -121,8 +121,20 @@ async function judge({ pid, slug, dir }, name, run) {
     console.log(slug, name, `${r.sec} с`, r.cost ? `$${r.cost.toFixed(2)}` : '', `→ ${total(s, walk)}${!walk ? ' (ходьба не проверена)' : walkBroken(walk) ? ' (ходьба сломана)' : ''}:`, Object.keys(PARTS).map((k) => `${k} ${s[k].score}`).join(', '), `; точек ${s.visited.one}${s.covered ? '' : ', НЕ ЗАСЧИТЫВАТЬ: карта не обойдена'}`);
 }
 
+const QUICK_TRUST = 25;   // выше этого быстрый судья завышает на 7–14 баллов, проверено на шести играх
+// Быстрый судья: только игра вслепую, без разведки, карты, замера и скрипта ходьбы. Для игр, которые явно внизу таблицы.
+async function quick({ pid, slug, dir }) {
+  const out = 'quick-claude', file = path.join(dir, `${out}.json`), t0 = Date.now();
+  const prompt = fill(fs.readFileSync(path.join(HERE, 'quick.md'), 'utf8'), { PROMPT_ID: pid, PROMPT: fs.readFileSync(path.join(HERE, '../prompts', `${pid}.txt`), 'utf8').trim(), NOTE: PROMPTS[pid], MAX: MAX.quick });
+  const r = await agent({ role: 'judge', out, dir, slug, prompt, ...JUDGES.claude, more: { QUICK: '1' } });
+  if (!fs.existsSync(file) || fs.statSync(file).mtimeMs < t0) return console.log(slug, 'быстро', r.sec, 'с НЕ СДАЛ:', r.text.slice(-600));
+  const s = json(file), raw = Object.entries(PARTS).reduce((a, [k, w]) => a + s[k].score * w / 100, 0);
+  console.log(slug, 'быстро', `${r.sec} с`, r.cost ? `$${r.cost.toFixed(2)}` : '', `→ ${(raw * (s.walking.state === 'Broken' ? WALK_FACTOR : 1)).toFixed(1)}:`, Object.keys(PARTS).map((k) => `${k} ${s[k].score}`).join(', '), `; ходьба ${s.walking.state}, действий ${s.calls}${raw >= QUICK_TRUST ? `, выше ${QUICK_TRUST}: в таблицу не писать, нужен полный судья` : ''}`);
+}
+
 // Конвейер: каждая игра идёт по своим этапам, не дожидаясь остальных. Одновременно --jobs игр.
 await pool(items.map((it) => async () => {
+  if (only.includes('quick')) return quick(it);
   if (only.includes('scout')) await scout(it);
   if (!has(it.dir, 'map.json')) return only.includes('pair') || console.log(it.slug, 'нет карты, дальше не иду');
   await Promise.all([only.includes('perf') && measure(it), only.includes('walk') && walkTest(it)]);
