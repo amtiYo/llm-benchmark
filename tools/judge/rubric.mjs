@@ -12,3 +12,6 @@ export function total(r) {
   const t = Object.entries(PARTS).reduce((a, [k, w]) => a + r[k].score * w / 100, 0);
   return +(r.playable === 'no' ? Math.min(t, UNPLAYABLE_CAP) : t).toFixed(1);
 }
+
+// Прямое сравнение: на сколько баллов A лучше B (минус: лучше B).
+export const margin = (r) => +Object.entries(PARTS).reduce((a, [k, w]) => a + { A: 1, B: -1, равны: 0 }[r[k].better] * r[k].by * w / 100, 0).toFixed(1);

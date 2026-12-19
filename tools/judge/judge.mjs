@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Автооценка игр Run A, правила v2.
-//   node tools/judge/judge.mjs [--jobs 3] [--judges claude,gpt,grok] [--runs 1] [--only scout,perf,judge]
+// Если средние двух игр ближе 3 баллов: --only pair с ровно двумя играми, каждый судья сравнивает их в обоих порядках.
+//   node tools/judge/judge.mjs [--jobs 3] [--judges claude,gpt,grok] [--runs 1] [--only scout,perf,judge|pair]
 //                              [--out ~/bench-runs/judge] A-P3:vendor/slug …
 // Разведчик читает код и даёт карту → скрипт меряет FPS → судьи играют, не видя кода и автора.
 import fs from 'node:fs';
@@ -10,14 +11,14 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { Game } from './game.mjs';
-import { PARTS, PROMPTS, total } from './rubric.mjs';
+import { PARTS, PROMPTS, total, margin } from './rubric.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '../..'), HOME = os.homedir();
 const PROFILES = process.env.BENCH_PROFILES || path.join(HOME, '.bench-profiles');
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: {
   jobs: { type: 'string', default: '3' }, judges: { type: 'string', default: 'claude,gpt,grok' }, runs: { type: 'string', default: '1' },
   only: { type: 'string', default: 'scout,perf,judge' }, out: { type: 'string', default: path.join(HOME, 'bench-runs/judge') }, prompt: { type: 'string' } } });
-const only = o.only.split(','), MAX = { scout: 60, judge: 70 };
+const only = o.only.split(','), MAX = { scout: 60, judge: 70, pair: 110 };
 const JUDGES = {
   claude: { cli: 'claude', model: 'claude-opus-5-5', effort: 'high' },
   gpt: { cli: 'codex', model: 'gpt-6.3-astra', effort: 'high' },
@@ -30,9 +31,9 @@ const json = (f) => JSON.parse(fs.readFileSync(f, 'utf8')), token = (f) => fs.re
 const SANDBOX = (rw) => `(version 1)(allow default)(deny file-read* file-write* ${['Dev', 'bench-runs', '.bench-profiles', '.claude', '.codex', '.cursor', '.t3', 'Documents', 'Desktop', 'Downloads', 'Pictures'].map((d) => `(subpath "${path.join(HOME, d)}")`).join(' ')} (subpath "/private/tmp/claude-501"))`
   + `(allow file-read* file-write* ${rw.map((d) => `(subpath "${fs.realpathSync(d)}")`).join(' ')})(allow file-read-metadata (subpath "${HOME}"))`;
 
-async function agent({ role, out, dir, slug, prompt, cli, model, effort }) {
+async function agent({ role, out, dir, slug, prompt, cli, model, effort, more = {} }) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'judge-')), work = path.join(home, 'work'); fs.mkdirSync(work);
-  const env = { ROLE: role, OUT: out, DIR: dir, SLUG: slug, MAX_CALLS: String(MAX[role]), HOME, PATH: process.env.PATH };
+  const env = { ROLE: role, OUT: out, DIR: dir, SLUG: slug, MAX_CALLS: String(MAX[role]), HOME, PATH: process.env.PATH, ...more };
   const server = [path.join(HERE, 'server.mjs')], base = { PATH: process.env.PATH, HOME: home, TMPDIR: home, LANG: 'ru_RU.UTF-8' };
   let srv, cmd, args, cwd = work, extra = {}, stdin = prompt;
   if (cli !== 'claude') {
@@ -62,7 +63,7 @@ async function agent({ role, out, dir, slug, prompt, cli, model, effort }) {
   const r = await new Promise((ok) => {
     const p = spawn(cmd, args, { cwd, env: { ...base, ...extra } }), log = fs.createWriteStream(path.join(dir, `${out}-agent.log`)); let text = '';
     p.stdout.on('data', (d) => { text += d; log.write(d); }); p.stderr.on('data', (d) => log.write(d));
-    const kill = setTimeout(() => p.kill(), 45 * 60000);
+    const kill = setTimeout(() => p.kill(), (role === 'pair' ? 75 : 45) * 60000);
     p.on('error', (e) => log.write(String(e))); p.on('close', (code) => { clearTimeout(kill); log.end(); ok({ code, text }); });
     p.stdin.end(stdin);
   });
@@ -113,7 +114,21 @@ if (only.includes('judge')) {
       PERF: perfText(has(dir, 'perf.json') && json(path.join(dir, 'perf.json'))) });
     const r = await agent({ role: 'judge', out, dir, slug, prompt, ...JUDGES[name] });
     if (!has(dir, `${out}.json`)) return console.log(slug, name, r.sec, 'с НЕ СДАЛ:', r.text.slice(-600));
-    const s = json(path.join(dir, `${out}.json`)); console.log(slug, name, `${r.sec} с`, r.cost ? `$${r.cost.toFixed(2)}` : '', `→ ${total(s)}:`, Object.keys(PARTS).map((k) => `${k} ${s[k].score}`).join(', '));
+    const s = json(path.join(dir, `${out}.json`)); console.log(slug, name, `${r.sec} с`, r.cost ? `$${r.cost.toFixed(2)}` : '', `→ ${total(s)}:`, Object.keys(PARTS).map((k) => `${k} ${s[k].score}`).join(', '), `; точек ${s.visited.one}${s.covered ? '' : ', НЕ ЗАСЧИТЫВАТЬ: карта не обойдена'}`);
+  });
+  await pool(jobs, +o.jobs);
+}
+if (only.includes('pair')) {
+  if (items.length !== 2 || items[0].pid !== items[1].pid) throw new Error('для pair нужны ровно две игры с одним промптом');
+  const pid = items[0].pid, dir = path.join(o.out, `pair--${items.map((i) => i.slug.split('/').pop()).sort().join('--')}`), jobs = []; fs.mkdirSync(dir, { recursive: true });
+  for (let run = 1; run <= +o.runs; run++) for (const order of [0, 1]) for (const name of o.judges.split(',')) jobs.push(async () => {
+    const [a, b] = order ? [items[1], items[0]] : items, out = `${name}-${run}-${order ? 'ba' : 'ab'}`;
+    for (const f of [`${out}.json`, `${out}-log.jsonl`]) fs.rmSync(path.join(dir, f), { force: true });
+    const p = (i) => perfText(has(i.dir, 'perf.json') && json(path.join(i.dir, 'perf.json')));
+    const prompt = fill(fs.readFileSync(path.join(HERE, 'pair.md'), 'utf8'), { PROMPT_ID: pid, PROMPT: fs.readFileSync(path.join(HERE, '../prompts', `${pid}.txt`), 'utf8').trim(), NOTE: PROMPTS[pid], MAX: MAX.pair, PERF_A: p(a), PERF_B: p(b) });
+    const r = await agent({ role: 'pair', out, dir, slug: '', prompt, ...JUDGES[name], more: { DIR_A: a.dir, DIR_B: b.dir, SLUG_A: a.slug, SLUG_B: b.slug } });
+    if (!has(dir, `${out}.json`)) return console.log(out, r.sec, 'с НЕ СДАЛ:', r.text.slice(-600));
+    const s = json(path.join(dir, `${out}.json`)), m = margin(s); console.log(out, `${r.sec} с`, r.cost ? `$${r.cost.toFixed(2)}` : '', `→ ${m >= 0 ? a.slug : b.slug} лучше на ${Math.abs(m)};`, Object.keys(PARTS).map((k) => `${k} ${s[k].better} +${s[k].by}`).join(', '), `; целиком ${s[s.keep]}; точек ${s.visited.A} и ${s.visited.B}${s.covered ? '' : ', НЕ ЗАСЧИТЫВАТЬ: карта не обойдена'}`);
   });
   await pool(jobs, +o.jobs);
 }

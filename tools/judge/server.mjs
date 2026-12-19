@@ -6,22 +6,29 @@ import os from 'node:os';
 import readline from 'node:readline';
 import { Game } from './game.mjs';
 
-const { ROLE, DIR } = process.env;               // scout | judge, папка прогона
+const { ROLE, DIR } = process.env;               // scout | judge | pair, папка прогона
 const MAX = Number(process.env.MAX_CALLS || 60);
 const shots = path.join(DIR, process.env.OUT || ROLE); fs.mkdirSync(shots, { recursive: true });
 const mapFile = path.join(DIR, 'map.json');
-const map = ROLE === 'judge' ? JSON.parse(fs.readFileSync(mapFile, 'utf8')) : null;
-const source = fs.readFileSync(path.join(DIR, 'game', 'game.html'), 'utf8');
-const MIN_BLIND = 12;                            // столько действий судья играет без карты
-let patch = map?.patch || null, game = null, n = 0, calls = 0, done = false, first = null, sent = false;
+const MIN_BLIND = ROLE === 'pair' ? 8 : 12, MAX_BLIND = ROLE === 'pair' ? 15 : 25;   // столько действий судья играет без карты
+const COVER = ROLE === 'pair' ? 0.5 : 0.8;       // какую долю точек карты надо обойти, чтобы оценку приняли
+let n = 0, calls = 0, done = false, first = null, sent = false;
 
-function patched() {
-  if (!patch) return source;
-  const parts = source.split(patch.after);
+// В паре две игры, A и B, иначе одна. У каждой своя карта, браузер и счётчики.
+const load = (dir) => ({ dir, source: fs.readFileSync(path.join(dir, 'game', 'game.html'), 'utf8'), map: ROLE === 'scout' ? null : JSON.parse(fs.readFileSync(path.join(dir, 'map.json'), 'utf8')), game: null, blind: 0, visited: new Set(), shots: new Set() });
+const G = ROLE === 'pair' ? { A: load(process.env.DIR_A), B: load(process.env.DIR_B) } : { one: load(DIR) };
+const all = Object.entries(G);
+for (const [, x] of all) x.patch = x.map?.patch || null;
+const pick = (a) => { const x = ROLE === 'pair' ? G[a.game] : G.one; if (!x) throw new Error('укажи game: A или B'); return x; };
+
+function patched(x) {
+  if (!x.patch) return x.source;
+  const parts = x.source.split(x.patch.after);
   if (parts.length !== 2) throw new Error(`строка after должна встречаться ровно один раз, а встречается ${parts.length - 1}`);
-  return parts[0] + patch.after + patch.insert + parts[1];
+  return parts[0] + x.patch.after + x.patch.insert + parts[1];
 }
-async function ready() { if (!game) { game = new Game(patched()); await game.open(); } return game; }
+async function ready(x) { if (!x.game) { x.game = new Game(patched(x)); await x.game.open(); } return x.game; }
+const uncovered = () => all.flatMap(([k, x]) => { const need = Math.ceil(x.map.points.length * COVER); return x.visited.size >= need ? [] : [`${ROLE === 'pair' ? `игра ${k}: ` : ''}обойдено точек карты ${x.visited.size}, нужно ${need}`]; });
 
 const STEP = {
   type: 'object', additionalProperties: false,
@@ -38,25 +45,30 @@ const STEP = {
   },
 };
 const STEPS = { type: 'array', items: STEP, maxItems: 30 };
+const WHICH = ROLE === 'pair' ? { game: { type: 'string', enum: ['A', 'B'] } } : {};
 const T = {};
 const tool = (name, description, properties, required, run) => { T[name] = { name, description, run, inputSchema: { type: 'object', properties, required } }; };
 
-async function playing(fn) {
-  const g = await ready(), before = await g.sounds().catch(() => 0), out = [], err0 = g.errors.length;
-  const shot = async () => { if (out.length >= 6) return; const f = path.join(shots, `${++n}.jpg`); const b = await g.shot(f); out.push({ n, b }); };
+async function playing(x, fn) {
+  const g = await ready(x), before = await g.sounds().catch(() => 0), out = [], err0 = g.errors.length;
+  const shot = async () => { if (out.length >= 6) return; const f = path.join(shots, `${++n}.jpg`); const b = await g.shot(f); x.shots.add(n); out.push({ n, b }); };
   let fail = ''; try { await fn(g, shot); } catch (e) { fail = ` Ошибка: ${e.message}`; }
   if (!out.length) await shot();
   const s = (await g.sounds().catch(() => 0)) - before;
   const content = [];
   for (const o of out) content.push({ type: 'text', text: `Снимок ${o.n}` }, { type: 'image', mimeType: 'image/jpeg', data: o.b.toString('base64') });
   const errs = ROLE === 'scout' && g.errors.length > err0 ? ` Ошибки страницы: ${g.errors.slice(err0, err0 + 3).join(' | ')}.` : '';
-  content.push({ type: 'text', text: `Звуков запущено: ${s}. Мышь захвачена игрой: ${(await g.locked().catch(() => false)) ? 'да' : 'нет'}. Осталось вызовов: ${MAX - calls}.${errs}${fail}` });
+  const left = first && !sent ? ` До сдачи: ${uncovered().join('; ') || 'карта обойдена'}.` : '';
+  content.push({ type: 'text', text: `Звуков запущено: ${s}. Мышь захвачена игрой: ${(await g.locked().catch(() => false)) ? 'да' : 'нет'}. Осталось вызовов: ${MAX - calls}.${left}${errs}${fail}` });
   return content;
 }
 
-tool('play', 'Выполнить шаги по порядку (до 60 секунд) и получить до 6 снимков экрана.', { steps: STEPS }, ['steps'],
-  (a) => playing((g, s) => g.play(a.steps, s)));
-tool('new_world', 'Открыть игру заново с чистым профилем.', {}, [], () => playing((g) => g.fresh()));
+tool('play', 'Выполнить шаги по порядку (до 60 секунд) и получить до 6 снимков экрана.', { ...WHICH, steps: STEPS }, [...Object.keys(WHICH), 'steps'], (a) => {
+  const x = pick(a);
+  if (ROLE !== 'scout' && !first && ++x.blind > MAX_BLIND) { x.blind--; calls--; throw new Error('играть без карты хватит: вызови first_impression, дальше по карте'); }
+  return playing(x, (g, s) => g.play(a.steps, s));
+});
+tool('new_world', 'Открыть игру заново с чистым профилем.', WHICH, Object.keys(WHICH), (a) => playing(pick(a), (g) => g.fresh()));
 
 async function goto(g, c, shot) {
   if (c.js) await g.page.evaluate(c.js);
@@ -65,7 +77,7 @@ async function goto(g, c, shot) {
   await g.page.waitForTimeout(1500);
 }
 
-if (ROLE === 'judge') {
+if (ROLE !== 'scout') {
   const str = { type: 'string' }, list = { type: 'array', items: str }, num = { type: 'number', minimum: 0, maximum: 100 };
   const obj = (properties, required = Object.keys(properties)) => ({ type: 'object', properties, required, additionalProperties: false });
   const anchors = JSON.parse(fs.readFileSync(new URL('./anchors.json', import.meta.url))).filter((a) => a.slug !== process.env.SLUG);
@@ -73,16 +85,23 @@ if (ROLE === 'judge') {
     { type: 'text', text: `Эталон ${i + 1}: ${a.score} из 100. ${a.text}` },
     ...[0, 1].map((k) => path.join(os.homedir(), 'bench-runs/judge/thumbs', a.id, `s${k}.jpg`)).filter((f) => fs.existsSync(f)).map((f) => ({ type: 'image', mimeType: 'image/jpeg', data: fs.readFileSync(f).toString('base64') })),
   ]));
-  tool('first_impression', `Записать первое впечатление обычного игрока (не раньше ${MIN_BLIND} действий). В ответ придёт карта игры, и заработает goto.`, { score: num, text: str }, ['score', 'text'], async (a) => {
-    if (calls < MIN_BLIND) throw new Error(`рано: поиграй ещё, сделано ${calls} из ${MIN_BLIND} действий`);
-    if (!first) first = { ...a, calls };
-    const { controls, points, features } = map, names = /\b(claude|anthropic|opus|sonnet|openai|chatgpt|gemini|deepseek|qwen|grok|mistral)\b/gi;
-    return [{ type: 'text', text: JSON.stringify({ controls, points: points.map(({ id, what }) => ({ id, what })), features }, null, 1).replace(names, 'AI') }];
+  const names = /\b(claude|anthropic|opus|sonnet|openai|chatgpt|gemini|deepseek|qwen|grok|mistral)\b/gi;
+  const maps = () => { const m = all.map(([k, { map }]) => ({ ...(ROLE === 'pair' && { game: k }), controls: map.controls, points: map.points.map(({ id, what }) => ({ id, what })), features: map.features })); return [{ type: 'text', text: JSON.stringify(ROLE === 'pair' ? m : m[0], null, 1).replace(names, 'AI') }]; };
+  const early = () => { const bad = all.filter(([, x]) => x.blind < MIN_BLIND).map(([k, x]) => `${ROLE === 'pair' ? `игра ${k}: ` : ''}сделано ${x.blind} из ${MIN_BLIND} действий`); if (bad.length) throw new Error(`рано, поиграй ещё: ${bad.join('; ')}`); };
+  if (ROLE === 'judge') tool('first_impression', `Записать первое впечатление обычного игрока (после ${MIN_BLIND}–${MAX_BLIND} действий). В ответ придёт карта игры, и заработает goto.`, { score: num, text: str }, ['score', 'text'], async (a) => {
+    early(); first ||= { ...a, calls }; return maps();
   });
-  tool('goto', 'Перенестись к точке карты по её id. Игра должна быть уже начата.', { id: str }, ['id'],
-    (a) => { if (!first) throw new Error('сначала first_impression'); return playing((g, s) => { const c = map.points.find((p) => p.id === a.id); if (!c) throw new Error('нет такой точки'); return goto(g, c, s); }); });
+  else tool('first_impression', `Записать, какая игра сейчас нравится больше и почему (после ${MIN_BLIND}–${MAX_BLIND} действий в каждой). В ответ придут карты обеих игр, и заработает goto.`, { better: { type: 'string', enum: ['A', 'B'] }, text: str }, ['better', 'text'], async (a) => {
+    early(); first ||= { ...a, calls }; return maps();
+  });
+  tool('goto', 'Перенестись к точке карты по её id. Игра должна быть уже начата.', { ...WHICH, id: str }, [...Object.keys(WHICH), 'id'], (a) => {
+    if (!first) throw new Error('сначала first_impression');
+    const x = pick(a), c = x.map.points.find((p) => p.id === a.id); if (!c) throw new Error('нет такой точки');
+    return playing(x, async (g, s) => { await goto(g, c, s); x.visited.add(c.id); });
+  });
   const seen = { type: 'array', items: obj({ what: str, shot: { type: 'integer' } }) };
-  tool('submit', 'Сдать оценку. Один раз, в самом конце.', {
+  const covered = () => { const u = uncovered(); if (u.length && calls < MAX) throw new Error(`не принято, карта не обойдена: ${u.join('; ')}`); return { covered: !u.length, visited: Object.fromEntries(all.map(([k, x]) => [k, `${x.visited.size}/${x.map.points.length}`])) }; };
+  if (ROLE === 'judge') tool('submit', 'Сдать оценку. Один раз, в самом конце, когда карта обойдена.', {
     playable: { type: 'string', enum: ['yes', 'no'] }, style: { type: 'string', enum: ['копия Minecraft', 'своя игра'] },
     impression: obj({ score: num, why: str, plus: list, minus: list }),
     depth: obj({ score: num, why: str, seen, missing: list }),
@@ -92,9 +111,23 @@ if (ROLE === 'judge') {
     if (!first) throw new Error('сначала first_impression');
     const bad = [...a.depth.seen, ...a.reliability.bugs].filter((e) => !(e.shot >= 1 && e.shot <= n)).map((e) => e.what);
     if (bad.length) throw new Error(`не принято, нужен номер снимка 1–${n}: ${bad.join('; ')}`);
-    sent = true; fs.writeFileSync(path.join(DIR, `${process.env.OUT}.json`), JSON.stringify({ ...a, first, calls, shots: n }, null, 1));
+    const cov = covered(); sent = true; fs.writeFileSync(path.join(DIR, `${process.env.OUT}.json`), JSON.stringify({ ...a, first, calls, shots: n, ...cov }, null, 1));
     return [{ type: 'text', text: 'Принято, оценка уже не изменится. Последний вопрос: вызови guess и скажи, какая модель, по-твоему, сделала игру и по каким признакам.' }];
   });
+  else {
+    const part = (what) => ({ ...obj({ better: { type: 'string', enum: ['A', 'B', 'равны'] }, by: { type: 'number', minimum: 0, maximum: 50 }, why: str }), description: `${what}: какая игра лучше, на сколько баллов по шкале эталонов, почему` });
+    const proof = { type: 'array', items: obj({ game: WHICH.game, what: str, shot: { type: 'integer' } }) };
+    tool('submit', 'Сдать сравнение. Один раз, в самом конце, когда обе карты обойдены.', {
+      impression: part('Впечатление'), depth: part('Глубина'), reliability: part('Надёжность'), seen: { ...proof, description: 'что проверил делом, номер снимка' }, bugs: proof,
+      keep: { type: 'string', enum: ['A', 'B'], description: 'какую игру человек назвал бы лучшей целиком' }, summary: str,
+    }, ['impression', 'depth', 'reliability', 'seen', 'bugs', 'keep', 'summary'], async (a) => {
+      if (!first) throw new Error('сначала first_impression');
+      const bad = [...a.seen, ...a.bugs].filter((e) => !G[e.game].shots.has(e.shot)).map((e) => e.what);
+      if (bad.length) throw new Error(`не принято, нужен номер снимка этой игры: ${bad.join('; ')}`);
+      const cov = covered(); sent = true; fs.writeFileSync(path.join(DIR, `${process.env.OUT}.json`), JSON.stringify({ ...a, first, calls, shots: n, A: process.env.SLUG_A, B: process.env.SLUG_B, ...cov }, null, 1));
+      return [{ type: 'text', text: 'Принято, ответ уже не изменится. Последний вопрос: вызови guess и скажи, какие модели, по-твоему, сделали A и B.' }];
+    });
+  }
   tool('guess', 'Догадка об авторе игры, только после submit.', { model: str, sure: { type: 'number', description: '0–100' }, why: str }, ['model', 'sure', 'why'], async (a) => {
     if (!sent) throw new Error('сначала submit');
     const f = path.join(DIR, `${process.env.OUT}.json`); fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f)), guess: a }, null, 1)); done = true;
@@ -102,13 +135,13 @@ if (ROLE === 'judge') {
   });
 } else {
   tool('js', 'Выполнить выражение JavaScript в глобальной области страницы и получить результат.', { code: { type: 'string' } }, ['code'], async (a) => {
-    const g = await ready(); const r = await g.page.evaluate(a.code).catch((e) => `Ошибка: ${e.message}`);
+    const g = await ready(G.one); const r = await g.page.evaluate(a.code).catch((e) => `Ошибка: ${e.message}`);
     return [{ type: 'text', text: String(typeof r === 'string' ? r : JSON.stringify(r) ?? 'undefined').slice(0, 4000) }];
   });
   tool('set_patch', 'Вставить в копию игры одну строку сразу после after (after встречается ровно один раз), чтобы вынести нужные переменные в window.__t. Игра перезапустится. Поведение игры менять нельзя.',
     { after: { type: 'string' }, insert: { type: 'string' } }, ['after', 'insert'], async (a) => {
-      const old = patch; patch = a; let h; try { h = patched(); } catch (e) { patch = old; throw e; }
-      return playing(async (g) => { g.html = h; await g.fresh(); });
+      const x = G.one, old = x.patch; x.patch = a; let h; try { h = patched(x); } catch (e) { x.patch = old; throw e; }
+      return playing(x, async (g) => { g.html = h; await g.fresh(); });
     });
   const point = { type: 'object', additionalProperties: false, required: ['id', 'what'], properties: {
     id: { type: 'string', description: 'p1, p2, …' }, what: { type: 'string', description: 'нейтрально, что там должно быть и как на это посмотреть' }, js: { type: 'string' }, then: STEPS } };
@@ -118,18 +151,18 @@ if (ROLE === 'judge') {
     points: { type: 'array', items: point, maxItems: 24 },
     features: { type: 'array', items: { type: 'string' }, description: 'что ещё есть в игре и как это вызвать, без точек' },
   }, ['start', 'controls', 'points', 'features'], async (a) => {
-    const g = await ready(); g.html = patched(); await g.fresh(); await g.play(a.start);
+    const g = await ready(G.one); g.html = patched(G.one); await g.fresh(); await g.play(a.start);
     const bad = [];
     for (const p of a.points) { try { await goto(g, p); } catch (e) { bad.push(`${p.id}: ${e.message.slice(0, 200)}`); } }
     if (bad.length) throw new Error(`не принято, точки падают: ${bad.join('; ')}`);
-    fs.writeFileSync(mapFile, JSON.stringify({ ...a, patch, calls }, null, 1)); done = true;
+    fs.writeFileSync(mapFile, JSON.stringify({ ...a, patch: G.one.patch, calls }, null, 1)); done = true;
     return [{ type: 'text', text: 'Принято.' }];
   });
 }
 
 const FREE = ['submit', 'guess', 'anchors', 'first_impression'];
 let queue = Promise.resolve(), open = 0;
-const quit = async () => { await game?.close(); process.exit(0); };
+const quit = async () => { await Promise.all(all.map(([, x]) => x.game?.close())); process.exit(0); };
 function serve(input, output, closed) {
 const send = (m) => output.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n');
 readline.createInterface({ input }).on('line', (line) => {
