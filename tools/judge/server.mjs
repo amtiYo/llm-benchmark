@@ -186,8 +186,8 @@ readline.createInterface({ input }).on('line', (line) => {
   });
 }).on('close', closed);
 }
-// Claude запускает сервер сам (stdio). Codex и Grok сидят в песочнице и подключаются к нему через nc:
-// файлов игры они не видят. Агент может открыть несколько соединений, состояние у них общее.
+// Claude запускает сервер сам (stdio). Codex сидит в песочнице и подключается к нему через nc:
+// файлов игры он не видит. Агент может открыть несколько соединений, состояние у них общее.
 if (process.env.TCP) net.createServer((c) => { open++; c.on('error', () => {}); serve(c, c, () => { open--; }); }).listen(0, '127.0.0.1', function () { process.stdout.write(`${this.address().port}\n`); });
 else serve(process.stdin, process.stdout, quit);
 process.on('SIGTERM', quit);

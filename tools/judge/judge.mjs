@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Автооценка игр Run A, правила v2.
-// Если средние двух игр ближе 3 баллов: --only pair с ровно двумя играми, каждый судья сравнивает их в обоих порядках.
-//   node tools/judge/judge.mjs [--jobs 3] [--judges claude,gpt,grok] [--runs 1] [--only scout,perf,judge|pair]
+// Обычно судит один Claude. Если две игры ближе 3 баллов: --only pair с ровно двумя играми, Claude и GPT сравнивают их в обоих порядках.
+//   node tools/judge/judge.mjs [--jobs 3] [--judges claude,gpt] [--runs 1] [--only scout,perf,judge|pair]
 //                              [--out ~/bench-runs/judge] A-P3:vendor/slug …
-// Разведчик читает код и даёт карту → скрипт меряет FPS → судьи играют, не видя кода и автора.
+// Разведчик читает код и даёт карту → скрипт меряет FPS → судья играет, не видя кода и автора.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,18 +16,18 @@ import { PARTS, PROMPTS, total, margin } from './rubric.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '../..'), HOME = os.homedir();
 const PROFILES = process.env.BENCH_PROFILES || path.join(HOME, '.bench-profiles');
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: {
-  jobs: { type: 'string', default: '3' }, judges: { type: 'string', default: 'claude,gpt,grok' }, runs: { type: 'string', default: '1' },
+  jobs: { type: 'string', default: '3' }, judges: { type: 'string' }, runs: { type: 'string', default: '1' },
   only: { type: 'string', default: 'scout,perf,judge' }, out: { type: 'string', default: path.join(HOME, 'bench-runs/judge') }, prompt: { type: 'string' } } });
-const only = o.only.split(','), MAX = { scout: 60, judge: 70, pair: 110 };
+const only = o.only.split(','); o.judges ||= only.includes('pair') ? 'claude,gpt' : 'claude';
+const MAX = { scout: 60, judge: 70, pair: 110 };
 const JUDGES = {
   claude: { cli: 'claude', model: 'claude-opus-5-5', effort: 'high' },
   gpt: { cli: 'codex', model: 'gpt-6.3-astra', effort: 'high' },
-  grok: { cli: 'cursor', model: 'grok-4.7', effort: 'high' },
 };
 const NAMES = /\b(claude|anthropic|opus|sonnet|haiku|openai|chatgpt|gpt[- ]?\d[\w.]*|gemini|deepseek|qwen|kimi|grok|mistral|minimax|glm[- ]?\d[\w.]*)\b/gi;
 const json = (f) => JSON.parse(fs.readFileSync(f, 'utf8')), token = (f) => fs.readFileSync(path.join(PROFILES, f), 'utf8').trim();
 
-// Чужим агентам закрыты репо, прогоны, профили и личные папки: даже со своим терминалом кода игры не найти.
+// GPT закрыты репо, прогоны, профили и личные папки: даже со своим терминалом кода игры не найти.
 const SANDBOX = (rw) => `(version 1)(allow default)(deny file-read* file-write* ${['Dev', 'bench-runs', '.bench-profiles', '.claude', '.codex', '.cursor', '.t3', 'Documents', 'Desktop', 'Downloads', 'Pictures'].map((d) => `(subpath "${path.join(HOME, d)}")`).join(' ')} (subpath "/private/tmp/claude-501"))`
   + `(allow file-read* file-write* ${rw.map((d) => `(subpath "${fs.realpathSync(d)}")`).join(' ')})(allow file-read-metadata (subpath "${HOME}"))`;
 
@@ -46,18 +46,12 @@ async function agent({ role, out, dir, slug, prompt, cli, model, effort, more = 
     const rd = role === 'scout' ? ['Read', 'Grep'] : []; if (role === 'scout') cwd = path.join(dir, 'game');
     cmd = 'claude'; args = ['-p', '--model', model, '--effort', effort, '--restricted', '--strict-mcp-config', '--mcp-config', mcp, '--tools', rd.join(','), '--allowedTools', 'mcp__game', ...rd, '--output-format', 'json'];
     extra = { CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_OAUTH_TOKEN: token('claude/oauth-token'), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', MCP_TOOL_TIMEOUT: '180000', MCP_TIMEOUT: '60000', MAX_MCP_OUTPUT_TOKENS: '80000' };
-  } else if (cli === 'codex') {
+  } else {
     const ch = path.join(home, '.codex'); fs.mkdirSync(ch); fs.symlinkSync(path.join(PROFILES, 'codex/.codex/auth.json'), path.join(ch, 'auth.json'));
     const off = ['shell_tool', 'unified_exec', 'view_image', 'browser_use', 'browser_use_external', 'in_app_browser', 'computer_use', 'image_generation', 'memories', 'apps', 'plugins', 'multi_agent', 'multi_agent_v2', 'goals'].flatMap((f) => ['--disable', f]);
     cmd = 'sandbox-exec'; args = ['-p', SANDBOX([home, path.join(PROFILES, 'codex/.codex')]), 'codex', 'exec', '--skip-git-repo-check', '-s', 'read-only', '--json', ...off, '-m', model, '-c', `model_reasoning_effort="${effort}"`,
       '-c', 'mcp_servers.game.command="/usr/bin/nc"', '-c', `mcp_servers.game.args=["127.0.0.1","${srv.port}"]`, '-c', 'mcp_servers.game.tool_timeout_sec=180', '-c', 'mcp_servers.game.default_tools_approval_mode="approve"', '-c', 'web_search="disabled"', '-'];
     extra = { CODEX_HOME: ch };
-  } else {
-    const cu = path.join(home, '.cursor'); fs.mkdirSync(cu);
-    fs.writeFileSync(path.join(cu, 'mcp.json'), JSON.stringify({ mcpServers: { game: { command: '/usr/bin/nc', args: ['127.0.0.1', srv.port] } } }));
-    fs.writeFileSync(path.join(cu, 'cli-config.json'), JSON.stringify({ version: 1, editor: { vimMode: false }, permissions: { allow: ['Mcp(game:*)'], deny: ['Shell(*)', 'Read(**)', 'Write(**)', 'WebFetch(*)'] }, approvalMode: 'allowlist' }));
-    cmd = 'sandbox-exec'; args = ['-p', SANDBOX([home]), 'cursor-agent', '-p', '--trust', '--approve-mcps', '--output-format', 'stream-json', '--model', `${model}-${effort}`, prompt]; stdin = '';
-    extra = { CURSOR_DATA_DIR: cu, CURSOR_CONFIG_DIR: cu, CURSOR_AUTH_TOKEN: token('grok-build/auth-token') };
   }
   const t = Date.now();
   const r = await new Promise((ok) => {
