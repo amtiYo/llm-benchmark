@@ -96,7 +96,7 @@ const has = (d, f) => fs.existsSync(path.join(d, f));
 if (only.includes('scout')) await pool(items.map(({ slug, dir }) => async () => {
   fs.rmSync(path.join(dir, 'map.json'), { force: true }); fs.rmSync(path.join(dir, 'scout-log.jsonl'), { force: true });
   const r = await agent({ role: 'scout', out: 'scout', dir, slug, prompt: fs.readFileSync(path.join(HERE, 'scout.md'), 'utf8'), cli: 'claude', model: 'claude-opus-5-5', effort: 'medium' });
-  console.log(slug, 'разведка', r.sec, 'с', has(dir, 'map.json') ? '' : `НЕТ КАРТЫ: ${r.text.slice(-300)}`);
+  console.log(slug, 'разведка', r.sec, 'с', has(dir, 'map.json') ? (has(dir, 'walk.json') ? (json(path.join(dir, 'walk.json')).checked ? 'ходьба настроена' : 'НАСТРОЙКА ХОДЬБЫ НЕ ПРОШЛА ПРОВЕРКУ') : 'НЕТ walk.json') : `НЕТ КАРТЫ: ${r.text.slice(-300)}`);
 }), +o.jobs);
 if (only.includes('perf')) for (const { slug, dir } of items) if (has(dir, 'map.json')) { const p = await perf(dir); fs.writeFileSync(path.join(dir, 'perf.json'), JSON.stringify(p, null, 1)); console.log(slug, 'замер:', perfText(p)); }
 if (only.includes('judge')) {

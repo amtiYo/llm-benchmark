@@ -30,6 +30,24 @@ function patched(x) {
 async function ready(x) { if (!x.game) { x.game = new Game(patched(x)); await x.game.open(); } return x.game; }
 const uncovered = () => all.flatMap(([k, x]) => { const need = Math.ceil(x.map.points.length * COVER); return x.visited.size >= need ? [] : [`${ROLE === 'pair' ? `игра ${k}: ` : ''}обойдено точек карты ${x.visited.size}, нужно ${need}`]; });
 
+// Настройка ходьбы верна, если игрок встаёт ровно на поставленный скриптом блок и держится на обоих его краях:
+// так ловятся точка глаз вместо ног, сдвиг сетки на полблока и блоки, которые видны, но не работают.
+let walk = null, tries = 0;
+const WALK_CHECK = async () => {
+  const w = window.__w, f = Math.floor, sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  for (const k of ['pos', 'move', 'solid', 'put']) if (typeof w?.[k] !== 'function') return `нет функции __w.${k}`;
+  const p = w.pos(); if (!Array.isArray(p) || p.length !== 3 || !p.every(Number.isFinite)) return 'pos() должна вернуть [x, y, z] числами';
+  const [x, y, z] = p.map(f), y0 = y + 8;
+  for (let a = -2; a <= 2; a++) for (let c = -2; c <= 2; c++) for (let h = -1; h < 4; h++) w.put(x + a, y0 + h, z + c, false);
+  if (w.solid(x, y0 - 1, z)) return 'put(…, false) не убрал блок, или solid его не видит';
+  w.put(x, y0 - 1, z, true); if (!w.solid(x, y0 - 1, z)) return 'put(…, true) не поставил твёрдый блок, или solid его не видит';
+  for (const [dx, dz] of [[0, 0], [.6, 0], [-.6, 0], [0, .6], [0, -.6]]) {
+    w.move(x + .5 + dx, y0 + .3, z + .5 + dz); await sleep(900);
+    const q = w.pos(); if (Math.abs(q[1] - y0) > .35) return `игрок поставлен на блок со сдвигом [${dx}, ${dz}], ноги должны быть на высоте ${y0}, а pos() даёт ${q[1].toFixed(2)}. Нужна точка ног, блок n занимает от n до n+1, полёт выключен`;
+  }
+  return '';
+};
+
 const STEP = {
   type: 'object', additionalProperties: false,
   properties: {
@@ -145,6 +163,13 @@ if (ROLE !== 'scout') {
     });
   const point = { type: 'object', additionalProperties: false, required: ['id', 'what'], properties: {
     id: { type: 'string', description: 'p1, p2, …' }, what: { type: 'string', description: 'нейтрально, что там должно быть и как на это посмотреть' }, js: { type: 'string' }, then: STEPS } };
+  tool('set_walk', 'Сдать и проверить доступ к игроку и блокам для скрипта ходьбы. Игра перезапустится и пройдёт start.', { start: STEPS, js: { type: 'string', description: 'выражение, которое создаёт window.__w = { pos, move, solid, put }' } }, ['start', 'js'], async (a) => {
+    const g = await ready(G.one); g.html = patched(G.one); await g.fresh(); await g.play(a.start); await g.page.waitForTimeout(2000);
+    const bad = await g.page.evaluate(`${a.js};0`).then(() => g.page.evaluate(WALK_CHECK)).catch((e) => e.message.slice(0, 300));
+    tries++; if (bad && tries < 4) throw new Error(`не принято: ${bad}`);
+    walk = { js: a.js, checked: !bad, ...(bad && { problem: bad }) };
+    return [{ type: 'text', text: bad ? `Записано без проверки (${bad}). Больше не пробуй, сдавай карту.` : 'Принято.' }];
+  });
   tool('submit', 'Сдать карту. Точки проверяются: каждая запускается в новой игре.', {
     start: { ...STEPS, description: 'шаги от загрузки страницы до момента, когда уже можно ходить' },
     controls: { type: 'array', items: { type: 'string' }, description: '«KeyF: полёт»' },
@@ -156,6 +181,7 @@ if (ROLE !== 'scout') {
     for (const p of a.points) { try { await goto(g, p); } catch (e) { bad.push(`${p.id}: ${e.message.slice(0, 200)}`); } }
     if (bad.length) throw new Error(`не принято, точки падают: ${bad.join('; ')}`);
     fs.writeFileSync(mapFile, JSON.stringify({ ...a, patch: G.one.patch, calls }, null, 1)); done = true;
+    if (walk) fs.writeFileSync(path.join(DIR, 'walk.json'), JSON.stringify({ patch: G.one.patch, ...walk }, null, 1));
     return [{ type: 'text', text: 'Принято.' }];
   });
 }

@@ -41,8 +41,7 @@ Score = (0,7 × Impression + 0,2 × Depth + 0,1 × Reliability) × (0,5, есл�
 Нужны `npm i` в этой папке и токен Claude в `~/.bench-profiles/claude/oauth-token` (другое место: `BENCH_PROFILES`).
 
 ```sh
-node tools/judge/judge.mjs --only scout,perf A-P3:kimi/kimi-k3   # карта и FPS
-# написать walk.json, см. ниже
+node tools/judge/judge.mjs --only scout,perf A-P3:kimi/kimi-k3   # карта, настройка ходьбы и FPS
 node tools/judge/walk.mjs A-P3:kimi/kimi-k3                      # ходьба
 node tools/judge/judge.mjs --only judge A-P3:kimi/kimi-k3        # баллы
 ```
@@ -53,13 +52,13 @@ node tools/judge/judge.mjs --only judge A-P3:kimi/kimi-k3        # баллы
 
 ### walk.json
 
-Скрипту ходьбы нужно знать, где в этой игре позиция игрока и блоки. Пока файл пишется руками под каждую игру и кладётся в папку прогона:
+Скрипту ходьбы нужно знать, где в этой игре позиция игрока и блоки. Файл готовит разведчик инструментом `set_walk`:
 
 ```json
-{ "patch": null, "js": "window.__w={pos:()=>[x,y,z], move:(x,y,z)=>{}, solid:(x,y,z)=>true, put:(x,y,z,on)=>{}};0" }
+{ "patch": null, "js": "window.__w={pos:()=>[x,y,z], move:(x,y,z)=>{}, solid:(x,y,z)=>true, put:(x,y,z,on)=>{}};0", "checked": true }
 ```
 
-`pos` возвращает точку ног. `patch` (`{"after": "строка кода", "insert": "вставка"}`) нужен, когда переменные спрятаны внутри модуля. После запуска посмотри `walk-room.jpg`: комната должна быть построена.
+`pos` возвращает точку ног. `patch` (`{"after": "строка кода", "insert": "вставка"}`) нужен, когда переменные спрятаны внутри модуля. Настройка сразу проверяется: игрока ставят на одиночный блок в центр и на четыре края, и он должен на нём устоять. Если с четвёртой попытки не вышло, в файле будет `"checked": false` и причина в `problem`: такую игру надо посмотреть руками. После запуска посмотри `walk-room.jpg`: комната должна быть построена.
 
 ## Где что лежит
 
