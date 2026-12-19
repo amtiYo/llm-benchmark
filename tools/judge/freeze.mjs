@@ -36,6 +36,7 @@ async function session(dir, html, map, run) {
   return res;
 }
 
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => process.exit(1));
 const todo = [], results = {};
 for (const item of positionals) {
   const [pid, slug] = item.split(/:(.+)/), dir = path.join(o.out, `${pid}--${slug.replaceAll('/', '--')}`), map = JSON.parse(fs.readFileSync(path.join(dir, 'map.json'), 'utf8')), html = fs.readFileSync(path.join(dir, 'game/game.html'), 'utf8');
