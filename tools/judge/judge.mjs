@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Автооценка игр Run A, правила v2.
-// Обычно судит один Claude. Если две игры ближе 3 баллов: --only pair с ровно двумя играми, Claude и GPT сравнивают их в обоих порядках.
+// Автооценка игр Run A, правила v3. Судит один Claude; GPT только по прямой просьбе человека: --judges claude,gpt.
+// Если две игры ближе 3 баллов: --only pair с ровно двумя играми, судья сравнивает их в обоих порядках.
+// Ходьбу отдельно проверяет walk.mjs, его результат ограничивает балл сверху.
 //   node tools/judge/judge.mjs [--jobs 3] [--judges claude,gpt] [--runs 1] [--only scout,perf,judge|pair]
 //                              [--out ~/bench-runs/judge] A-P3:vendor/slug …
 // Разведчик читает код и даёт карту → скрипт меряет FPS → судья играет, не видя кода и автора.
@@ -11,15 +12,14 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { Game } from './game.mjs';
-import { PARTS, PROMPTS, total, margin } from './rubric.mjs';
+import { PARTS, PROMPTS, total, margin, walkBroken } from './rubric.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '../..'), HOME = os.homedir();
 const PROFILES = process.env.BENCH_PROFILES || path.join(HOME, '.bench-profiles');
 const { values: o, positionals } = parseArgs({ allowPositionals: true, options: {
-  jobs: { type: 'string', default: '3' }, judges: { type: 'string' }, runs: { type: 'string', default: '1' },
+  jobs: { type: 'string', default: '3' }, judges: { type: 'string', default: 'claude' }, runs: { type: 'string', default: '1' },
   only: { type: 'string', default: 'scout,perf,judge' }, out: { type: 'string', default: path.join(HOME, 'bench-runs/judge') }, prompt: { type: 'string' } } });
-const only = o.only.split(','); o.judges ||= only.includes('pair') ? 'claude,gpt' : 'claude';
-const MAX = { scout: 60, judge: 70, pair: 110 };
+const only = o.only.split(','), MAX ={ scout: 60, judge: 70, pair: 110 };
 const JUDGES = {
   claude: { cli: 'claude', model: 'claude-opus-5-5', effort: 'high' },
   gpt: { cli: 'codex', model: 'gpt-6.3-astra', effort: 'high' },
@@ -108,7 +108,8 @@ if (only.includes('judge')) {
       PERF: perfText(has(dir, 'perf.json') && json(path.join(dir, 'perf.json'))) });
     const r = await agent({ role: 'judge', out, dir, slug, prompt, ...JUDGES[name] });
     if (!has(dir, `${out}.json`)) return console.log(slug, name, r.sec, 'с НЕ СДАЛ:', r.text.slice(-600));
-    const s = json(path.join(dir, `${out}.json`)); console.log(slug, name, `${r.sec} с`, r.cost ? `$${r.cost.toFixed(2)}` : '', `→ ${total(s)}:`, Object.keys(PARTS).map((k) => `${k} ${s[k].score}`).join(', '), `; точек ${s.visited.one}${s.covered ? '' : ', НЕ ЗАСЧИТЫВАТЬ: карта не обойдена'}`);
+    const s = json(path.join(dir, `${out}.json`)), walk = has(dir, 'walk-result.json') ? json(path.join(dir, 'walk-result.json')) : null;
+    console.log(slug, name, `${r.sec} с`, r.cost ? `$${r.cost.toFixed(2)}` : '', `→ ${total(s, walk)}${!walk ? ' (ходьба не проверена)' : walkBroken(walk) ? ' (ходьба сломана)' : ''}:`, Object.keys(PARTS).map((k) => `${k} ${s[k].score}`).join(', '), `; точек ${s.visited.one}${s.covered ? '' : ', НЕ ЗАСЧИТЫВАТЬ: карта не обойдена'}`);
   });
   await pool(jobs, +o.jobs);
 }
