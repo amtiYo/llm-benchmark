@@ -1,6 +1,6 @@
 # Аудит соответствия моделей и HTML-результатов
 
-Проверено: 2026-12-21 по Claude Sheet «Model Board» (<https://claude.ai/artifact/BnRArsDXGpNWh65T75Ugqr>), лист `Leaderboard`, ревизия 82.
+Проверено: 2026-12-21 по Claude Sheet «Model Board» (<https://claude.ai/artifact/BnRArsDXGpNWh65T75Ugqr>), лист `Leaderboard`, ревизия 89.
 До 2026-12-08 источником истины была Google-таблица «Performance Model Ranking»; при переезде все 282 строки тогдашней таблицы перенесены без изменений (модель, вендор, время, промпт сверены построчно).
 
 ## Где что лежит в Model Board
@@ -44,8 +44,8 @@ Run A оценивает автоматический судья: `Score = (0,7 
 |---|---:|
 | Строк в таблице | 290 |
 | HTML-файлов на диске | 290 |
-| Корректные непустые результаты | 270 |
-| Корректные плейсхолдеры (0 байт) | 20 |
+| Корректные непустые результаты | 276 |
+| Корректные плейсхолдеры (0 байт) | 14 |
 | Контент без времени | 0 |
 | Время без контента | 0 |
 | Строк без файла | 0 |
@@ -137,12 +137,12 @@ Run A оценивает автоматический судья: `Score = (0,7 
 | 67 | Anthropic | Claude Opus 5.5 Low | 9:17 | `anthropic/claude-opus-5-5-low.html` | 50243 | READY |
 | 68 | Anthropic | Claude Opus 5.5 Medium | 51:07 | `anthropic/claude-opus-5-5-medium.html` | 231116 | READY |
 | 69 | Anthropic | Claude Opus 5.5 Max | 120:58 | `anthropic/claude-opus-5-5-max.html` | 377719 | READY |
-| 70 | Anthropic | Claude Sonnet 5.6 Low | пусто | `anthropic/claude-sonnet-5-6-low.html` | 0 | PLACEHOLDER |
-| 71 | Anthropic | Claude Sonnet 5.6 High | пусто | `anthropic/claude-sonnet-5-6-high.html` | 0 | PLACEHOLDER |
-| 72 | Anthropic | Claude Sonnet 5.6 Max | пусто | `anthropic/claude-sonnet-5-6-max.html` | 0 | PLACEHOLDER |
-| 73 | Anthropic | Claude Opus 5.6 Low | пусто | `anthropic/claude-opus-5-6-low.html` | 0 | PLACEHOLDER |
-| 74 | Anthropic | Claude Opus 5.6 Medium | пусто | `anthropic/claude-opus-5-6-medium.html` | 0 | PLACEHOLDER |
-| 75 | Anthropic | Claude Opus 5.6 Max | пусто | `anthropic/claude-opus-5-6-max.html` | 0 | PLACEHOLDER |
+| 70 | Anthropic | Claude Sonnet 5.6 Low | 8:22 | `anthropic/claude-sonnet-5-6-low.html` | 111352 | READY |
+| 71 | Anthropic | Claude Sonnet 5.6 High | 18:26 | `anthropic/claude-sonnet-5-6-high.html` | 202229 | READY |
+| 72 | Anthropic | Claude Sonnet 5.6 Max | 68:00 | `anthropic/claude-sonnet-5-6-max.html` | 314946 | READY |
+| 73 | Anthropic | Claude Opus 5.6 Low | 27:30 | `anthropic/claude-opus-5-6-low.html` | 225412 | READY |
+| 74 | Anthropic | Claude Opus 5.6 Medium | 29:19 | `anthropic/claude-opus-5-6-medium.html` | 247303 | READY |
+| 75 | Anthropic | Claude Opus 5.6 Max | 106:01 | `anthropic/claude-opus-5-6-max.html` | 563944 | READY |
 | 76 | Baidu | ERNIE 4.5 Turbo Thinking | 2:27 | `baidu/ernie-4-5-turbo-thinking.html` | 19234 | READY |
 | 77 | Baidu | ERNIE X1.1 Thinking | 4:06 | `baidu/ernie-x1-1-thinking.html` | 15196 | READY |
 | 78 | Baidu | ERNIE 5 Thinking | 4:14 | `baidu/ernie-5-thinking.html` | 31377 | READY |
