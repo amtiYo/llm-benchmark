@@ -1,0 +1,7 @@
+#!/bin/zsh
+# pack.sh [Shipping|Development]: cook + package into Build/Mac/Salient.app (log: Logs/pack.log)
+H=${0:A:h}; R=${H:h}; C=${1:-Shipping}; shift; UE="/Users/Shared/Epic Games/UE_5.9"; L=$R/Logs/pack.log
+"$UE/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun -project="$R/Salient/Salient.uproject" -noP4 -utf8output -unattended -nocompileeditor -skipbuildeditor -platform=Mac -clientconfig=$C -targetplatform=Mac -build -cook -stage -pak -iostore -compressed -nodebuginfo -package -archive -archivedirectory="$R/Build/tmp" -UbtArgs="-NoUBA" "$@" > $L 2>&1
+X=$?; echo "exit $X"; A=($R/Build/tmp/Mac/*.app(N))
+if [[ $X == 0 && -n "$A" ]]; then mkdir -p $R/Build/Mac; codesign --force --deep --sign - "$A[1]" 2>&1 | tail -1; NEW=("$A[1]"/Contents/MacOS/*(N.x)); "$NEW[1]" -windowed -ResX=960 -ResY=540 -nosound -unattended -saltest=$R/Tools/tests/p0.txt -salout=$R/Logs/smoke > $R/Logs/smoke.txt 2>&1; T=$?; echo "smoke test exit $T"; [[ $T == 0 ]] || { echo "NOT installed: the new build does not start (kept in Build/tmp)"; exit 1; }; rm -rf $R/Build/Mac/Salient.old; [[ -d $R/Build/Mac/Salient.app ]] && mv $R/Build/Mac/Salient.app $R/Build/Mac/Salient.old; mv "$A[1]" $R/Build/Mac/Salient.app && rm -rf $R/Build/Mac/Salient.old $R/Build/tmp $R/Salient/Saved/StagedBuilds $R/Salient/Saved/Cooked; echo "installed Build/Mac/Salient.app"; fi
+grep -E "ERROR|Error:|error:|BUILD (SUCCESSFUL|FAILED)|Cook complete|AutomationTool exiting" $L | grep -v "LogPython" | tail -${N:-25}
