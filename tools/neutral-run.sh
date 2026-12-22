@@ -59,8 +59,12 @@
 #   BENCH_FINISH_MIN=450 tools/neutral-run.sh claude … B-P2
 #       через 450 минут чистой работы раннер сам останавливает агента и сразу продолжает ту же
 #       сессию текстом из prompts/B-finish.txt: пора заканчивать, но доделать можно спокойно.
-#       Жёсткой остановки после этого нет. Ожидание лимитов и пауза в счёт не идут, порог
-#       хранится в run.meta и переживает pause/resume. Текст рассчитан на 450 минут
+#       Жёсткой остановки после этого нет. Ожидание лимитов и пауза в счёт не идут.
+#       Текст рассчитан на 450 минут. Агент срок видеть не должен (Opus 5.6 2026-12-22 нашёл его
+#       в run.meta через полминуты), поэтому порог лежит в ~/bench-runs/.finish/<прогон>, закрытой
+#       песочницей. Переменную видно в ps, поэтому для настоящих прогонов лучше заранее положить
+#       план в ~/bench-runs/.finish/<vendor-slug>-<prompt-id>: минуты и имя текста, например
+#       «450 B-wrapup» (B-wrapup, «время вышло», только для codex; без имени — B-finish)
 #
 # Переменные окружения:
 #   BENCH_PROFILES  где лежат доступы агентов (по умолчанию ~/.bench-profiles); сам HOME
@@ -89,6 +93,7 @@ BLENDER_BIN=/Applications/Blender.app/Contents/MacOS/Blender
 UE_EDITOR="/Users/Shared/Epic Games/UE_5.9/Engine/Binaries/Mac/UnrealEditor.app"
 UV_BIN=$HOME/.local/bin/uv
 KIT=0
+FINISH_DIR=$HOME/bench-runs/.finish   # сроки прогонов: внутри закрытой песочницей папки
 
 die() { print -u2 -- "neutral-run: $*"; exit 1; }
 
@@ -498,7 +503,14 @@ if (( RESUME_RUN )); then
 else
   (( KIT )) && [[ $agent == claude || $agent == vibe ]] && SID=$(uuidgen | tr A-Z a-z)
   (( KIT )) && print -l -- agent=$agent model=$model effort=$effort dest=$dest pid=$pid sid=$SID elapsed=0 > $run/run.meta
-  (( KIT )) && [[ -n ${BENCH_FINISH_MIN:-} ]] && print -- finish_min=$BENCH_FINISH_MIN >> $run/run.meta
+  if (( KIT )); then
+    plan=$FINISH_DIR/${dest//\//-}-$pid
+    if [[ -n ${BENCH_FINISH_MIN:-} ]]; then
+      mkdir -p $FINISH_DIR; print -- "$BENCH_FINISH_MIN B-finish" > $FINISH_DIR/${run:t}
+    elif [[ -f $plan ]]; then
+      mv $plan $FINISH_DIR/${run:t}   # план одноразовый: следующий прогон этой модели его не получит
+    fi
+  fi
   # cursor-agent обновляется сам: версия на старте, чтобы было видно, если поменялась посреди прогона
   (( KIT )) && [[ $agent == grok-build ]] && print -- "cli=$(cursor-agent --version 2>/dev/null)" >> $run/run.meta
   (( KIT )) && [[ $agent == vibe ]] && print -- "cli=$(vibe --version 2>/dev/null)" >> $run/run.meta
@@ -509,13 +521,13 @@ fi
 # ходить по абсолютным путям, и 2026-12-16 Mistral через 3 минуты полез в ~/bench-runs.
 # Закрыты чужие прогоны и архивы, репо с результатами, доступы других агентов, сессии и память
 # агентов на этом Mac (там обсуждаются другие прогоны) и личные папки. Открыты папка прогона,
-# tools (мост MCP, навыки), Blender MCP и доступ своего агента. Unreal, Blender и кэши движка не трогаем.
+# из tools только мост MCP и agent-kit (в самом раннере и prompts написано про сроки), Blender MCP и доступ своего агента. Unreal, Blender и кэши движка не трогаем.
 sandbox_profile() {
   local -a deny=($HOME/bench-runs $HOME/Dev $PROFILES $HOME/.claude $HOME/.codex $HOME/.cursor
     $HOME/.vibe $HOME/.gemini $HOME/.t3 $HOME/.grok $HOME/.local/share/opencode $HOME/.config/opencode
     $HOME/Pictures $HOME/Documents $HOME/Desktop $HOME/Downloads /private/tmp/claude-501)
   # свой профиль на запись: codex обновляет в нём токен (auth.json — ссылка из HOME прогона)
-  local -a rw=(${run:A} $PROFILES/$agent) ro=($SCRIPT_DIR ${BLENDER_MCP:A})
+  local -a rw=(${run:A} $PROFILES/$agent) ro=($BRIDGE $SCRIPT_DIR/agent-kit ${BLENDER_MCP:A})
   # auth.json в профиле opencode — ссылка на личный: открыт только этот файл, папка с сессиями закрыта
   [[ $agent == opencode ]] && ro+=(${PROFILES:A}/opencode/.local/share/opencode/auth.json(N:A))
   local p
@@ -601,9 +613,16 @@ finish_watch() {   # минуты
 }
 write_state() { (( KIT )) && print -l -- runner=$$ seg_start=$start waited=$waited ${1:+wait_start=$1} > $run/run.state }
 write_state
-FINISH=$(<$SCRIPT_DIR/prompts/B-finish.txt)
-fmin=${BENCH_FINISH_MIN:-}
-(( RESUME_RUN )) && fmin=${m_finish_min:-}
+fmin= ftext=B-finish
+if (( KIT )) && [[ -f $FINISH_DIR/${run:t} ]]; then
+  read -r fmin ftext < $FINISH_DIR/${run:t}
+  : ${ftext:=B-finish}
+  [[ $fmin == <-> && -f $SCRIPT_DIR/prompts/$ftext.txt ]] || die "непонятный срок в $FINISH_DIR/${run:t}"
+  [[ $ftext == B-wrapup && $agent != codex ]] && die "B-wrapup только для codex"
+elif (( RESUME_RUN )); then
+  fmin=${m_finish_min:-}   # прогоны до 2026-12-22 хранили срок в run.meta
+fi
+FINISH=$(<$SCRIPT_DIR/prompts/$ftext.txt)
 if (( KIT && RESUME_RUN )) && [[ -n ${m_finish_sent:-} ]]; then
   CONTINUE="$CONTINUE $FINISH" fmin=
 fi
