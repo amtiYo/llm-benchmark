@@ -7,7 +7,7 @@
 | Задание | песочница в духе Minecraft | королевская битва от первого лица |
 | На чём | один HTML-файл | Unreal Engine 5.9 |
 | Сколько работает модель | от 15 секунд до нескольких часов | от 40 минут до 8 часов |
-| Игр в репозитории | 276 | 4 |
+| Игр в репозитории | 276 | 5 |
 | Оценка | баллы 0–100: 33 игры оценены полностью, ещё 77 нерабочих получили быстрый балл | баллов пока нет |
 
 ## Minecraft
@@ -82,18 +82,19 @@
 
 Второй бенчмарк сложнее: настоящий движок, остров, который каждый раз создаётся заново, разрушаемые здания, боты и техника. Модели доступны Unreal, Blender и бесплатные текстуры и звуки. Готовые карты, игровые наборы и 3D-модели запрещены. Промпт [B-P1](tools/prompts/B-P1.txt) оставлял стиль на усмотрение модели, [B-P2](tools/prompts/B-P2.txt) просит реалистичную современную войну.
 
-| Breakwater | Riptide | BREAKER |
-|---|---|---|
-| ![Breakwater](Результаты%20моделей/openai/gpt/gpt-6-3-astra-max/B-P1/Screenshots/Street.png) | ![Riptide](Результаты%20моделей/openai/gpt/gpt-6-3-astra-persistent/B-P1/Screenshots/Combat.png) | ![BREAKER](Результаты%20моделей/openai/gpt/gpt-6-3-astra-extra-high/B-P2/Preview/Descent.png) |
+| Breakwater | Riptide | BREAKER | SALIENT |
+|---|---|---|---|
+| ![Breakwater](Результаты%20моделей/openai/gpt/gpt-6-3-astra-max/B-P1/Screenshots/Street.png) | ![Riptide](Результаты%20моделей/openai/gpt/gpt-6-3-astra-persistent/B-P1/Screenshots/Combat.png) | ![BREAKER](Результаты%20моделей/openai/gpt/gpt-6-3-astra-extra-high/B-P2/Preview/Descent.png) | ![SALIENT](Результаты%20моделей/anthropic/claude-opus-5-6-extra-high/B-P2/Screenshots/Town.jpg) |
 
 | Игра | Модель | Промпт | Время | Цена по API | Скачать |
 |---|---|---|---:|---:|---|
 | Breakwater | GPT 6.3 Astra Max | B-P1 | 1 ч 24 мин | $40 | [приложение для Mac](https://github.com/amtiYo/llm-benchmark/releases/tag/b-p1-gpt-6-3-astra-max) |
 | Riptide | GPT 6.3 Astra Persistent | B-P1 | 7 ч 42 мин | $591 | [приложение для Mac](https://github.com/amtiYo/llm-benchmark/releases/tag/b-p1-gpt-6-3-astra-persistent) |
 | BREAKER | GPT 6.3 Astra Extra High | B-P2 | 39 мин | $33 | [проект, нужен Unreal 5.9](https://github.com/amtiYo/llm-benchmark/releases/tag/b-p2-gpt-6-3-astra-extra-high) |
+| SALIENT | Claude Opus 5.6 Extra High | B-P2 | 7 ч 24 мин | $372 | [приложение для Mac](https://github.com/amtiYo/llm-benchmark/releases/tag/b-p2-claude-opus-5-6-extra-high) |
 | Ashen Coast | Grok 4.7 Extra High | B-P2 | 2 ч 58 мин | нет данных | [только исходники](Результаты%20моделей/xai/grok-4-7-extra-high/B-P2) |
 
-Riptide сама не заканчивала работу, поэтому через 7,5 часа я попросил её довести игру до рабочего вида и остановиться. Остальные закончили сами.
+Riptide сама не заканчивала работу, поэтому через 7,5 часа я попросил её довести игру до рабочего вида и остановиться. Остальные закончили сами. SALIENT при этом знала срок: число 7,5 часа лежало в служебном файле прогона, и модель его прочитала. Теперь срок от моделей спрятан.
 
 Ashen Coast провалился: материалы сломаны, остров почти пустой. Ещё два прогона, Claude Opus 5.5 Max (B-P1) и Mistral Large 4 (B-P2), я остановил незаконченными, их игр здесь нет.
 
