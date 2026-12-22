@@ -1,6 +1,6 @@
 # Аудит соответствия моделей и HTML-результатов
 
-Проверено: 2026-12-21 по Claude Sheet «Model Board» (<https://claude.ai/artifact/BnRArsDXGpNWh65T75Ugqr>), лист `Leaderboard`, ревизия 89.
+Проверено: 2026-12-22 по Claude Sheet «Model Board» (<https://claude.ai/artifact/BnRArsDXGpNWh65T75Ugqr>), лист `Leaderboard`, ревизия 92.
 До 2026-12-08 источником истины была Google-таблица «Performance Model Ranking»; при переезде все 282 строки тогдашней таблицы перенесены без изменений (модель, вендор, время, промпт сверены построчно).
 
 ## Где что лежит в Model Board
@@ -42,10 +42,10 @@ Run A оценивает автоматический судья: `Score = (0,7 
 
 | Показатель | Значение |
 |---|---:|
-| Строк в таблице | 290 |
-| HTML-файлов на диске | 290 |
+| Строк в таблице | 291 |
+| HTML-файлов на диске | 291 |
 | Корректные непустые результаты | 276 |
-| Корректные плейсхолдеры (0 байт) | 14 |
+| Корректные плейсхолдеры (0 байт) | 15 |
 | Контент без времени | 0 |
 | Время без контента | 0 |
 | Строк без файла | 0 |
@@ -142,221 +142,222 @@ Run A оценивает автоматический судья: `Score = (0,7 
 | 72 | Anthropic | Claude Sonnet 5.6 Max | 68:00 | `anthropic/claude-sonnet-5-6-max.html` | 314946 | READY |
 | 73 | Anthropic | Claude Opus 5.6 Low | 27:30 | `anthropic/claude-opus-5-6-low.html` | 225412 | READY |
 | 74 | Anthropic | Claude Opus 5.6 Medium | 29:19 | `anthropic/claude-opus-5-6-medium.html` | 247303 | READY |
-| 75 | Anthropic | Claude Opus 5.6 Max | 106:01 | `anthropic/claude-opus-5-6-max.html` | 563944 | READY |
-| 76 | Baidu | ERNIE 4.5 Turbo Thinking | 2:27 | `baidu/ernie-4-5-turbo-thinking.html` | 19234 | READY |
-| 77 | Baidu | ERNIE X1.1 Thinking | 4:06 | `baidu/ernie-x1-1-thinking.html` | 15196 | READY |
-| 78 | Baidu | ERNIE 5 Thinking | 4:14 | `baidu/ernie-5-thinking.html` | 31377 | READY |
-| 79 | Cursor | Composer 1 | 0:25 | `cursor/composer-1.html` | 29571 | READY |
-| 80 | Cursor | Composer 2.5 | 1:45 | `cursor/composer-2-5.html` | 33823 | READY |
-| 81 | DeepSeek | DeepSeek V3 | 0:35 | `deepseek/deepseek-3.html` | 8915 | READY |
-| 82 | DeepSeek | DeepSeek V3.2 | 5:34 | `deepseek/deepseek-3-2.html` | 46903 | READY |
-| 83 | DeepSeek | DeepSeek V3.2 DeepThink | 5:20 | `deepseek/deepseek-3-2-thinking.html` | 47386 | READY |
-| 84 | DeepSeek | DeepSeek V4 Flash | 72:27 | `deepseek/deepseek-v4-flash.html` | 98919 | READY |
-| 85 | DeepSeek | DeepSeek V4.1 Flash | 94:43 | `deepseek/deepseek-v4-1-flash.html` | 191362 | READY |
-| 86 | DeepSeek | DeepSeek V4.1 Flash 1214 | 100:02 | `deepseek/deepseek-v4-1-flash-1214.html` | 984824 | READY |
-| 87 | Google | Gemini 2 Flash | 0:24 | `google-deepmind/gemini/gemini-2-flash.html` | 14135 | READY |
-| 88 | Google | Gemini 2.5 Flash | 0:15 | `google-deepmind/gemini/gemini-2-5-flash.html` | 14874 | READY |
-| 89 | Google | Gemini 2.5 Pro | 0:52 | `google-deepmind/gemini/gemini-2-5-pro.html` | 17364 | READY |
-| 90 | Google | Gemma 3 27B | 1:11 | `google-deepmind/gemma/gemma-3-27b.html` | 8988 | READY |
-| 91 | Google | Gemma 4 31B | 2:57 | `google-deepmind/gemma/gemma-4-31b.html` | 19572 | READY |
-| 92 | Google | Gemini 3 Flash Minimal | 0:22 | `google-deepmind/gemini/gemini-3-flash-minimal.html` | 12727 | READY |
-| 93 | Google | Gemini 3 Flash High | 0:28 | `google-deepmind/gemini/gemini-3-flash-high.html` | 13869 | READY |
-| 94 | Google | Gemini 3 Pro Low | 0:56 | `google-deepmind/gemini/gemini-3-pro-low.html` | 20225 | READY |
-| 95 | Google | Gemini 3 Pro High | 1:14 | `google-deepmind/gemini/gemini-3-pro-high.html` | 18390 | READY |
-| 96 | Google | Gemini 3.1 Flash Lite Minimal | 0:08 | `google-deepmind/gemini/gemini-3-1-flash-lite-minimal.html` | 7560 | READY |
-| 97 | Google | Gemini 3.1 Flash Lite High | 0:15 | `google-deepmind/gemini/gemini-3-1-flash-lite-high.html` | 8672 | READY |
-| 98 | Google | Gemini 3.1 Pro Low | 1:00 | `google-deepmind/gemini/gemini-3-1-pro-low.html` | 20759 | READY |
-| 99 | Google | Gemini 3.1 Pro Medium | 1:51 | `google-deepmind/gemini/gemini-3-1-pro-medium.html` | 21635 | READY |
-| 100 | Google | Gemini 3.1 Pro High | 2:30 | `google-deepmind/gemini/gemini-3-1-pro-high.html` | 24523 | READY |
-| 101 | Google | Gemini 3.5 Flash Lite Low | 0:22 | `google-deepmind/gemini/gemini-3-5-flash-lite-low.html` | 32083 | READY |
-| 102 | Google | Gemini 3.5 Flash Lite Medium | 0:33 | `google-deepmind/gemini/gemini-3-5-flash-lite-medium.html` | 38054 | READY |
-| 103 | Google | Gemini 3.5 Flash Lite High | 0:37 | `google-deepmind/gemini/gemini-3-5-flash-lite-high.html` | 51108 | READY |
-| 104 | Google | Gemini 3.5 Flash Minimal | 0:31 | `google-deepmind/gemini/gemini-3-5-flash-minimal.html` | 36716 | READY |
-| 105 | Google | Gemini 3.5 Flash Medium | 1:42 | `google-deepmind/gemini/gemini-3-5-flash-medium.html` | 40879 | READY |
-| 106 | Google | Gemini 3.5 Flash High | 2:22 | `google-deepmind/gemini/gemini-3-5-flash-high.html` | 51064 | READY |
-| 107 | Google | Gemini 3.6 Flash Low | 0:50 | `google-deepmind/gemini/gemini-3-6-flash-low.html` | 48339 | READY |
-| 108 | Google | Gemini 3.6 Flash Medium | 1:11 | `google-deepmind/gemini/gemini-3-6-flash-medium.html` | 53487 | READY |
-| 109 | Google | Gemini 3.6 Flash High | 0:43 | `google-deepmind/gemini/gemini-3-6-flash-high.html` | 63221 | READY |
-| 110 | Google | Gemini 3.7 Flash Low | 0:59 | `google-deepmind/gemini/gemini-3-7-flash-low.html` | 103411 | READY |
-| 111 | Google | Gemini 3.7 Flash Medium | 1:03 | `google-deepmind/gemini/gemini-3-7-flash-medium.html` | 105103 | READY |
-| 112 | Google | Gemini 3.7 Flash High | 2:15 | `google-deepmind/gemini/gemini-3-7-flash-high.html` | 114511 | READY |
-| 113 | Google | Gemini 3.8 Flash Low | 1:07 | `google-deepmind/gemini/gemini-3-8-flash-low.html` | 58626 | READY |
-| 114 | Google | Gemini 3.8 Flash Medium | 6:20 | `google-deepmind/gemini/gemini-3-8-flash-medium.html` | 137294 | READY |
-| 115 | Google | Gemini 3.8 Flash High | 8:13 | `google-deepmind/gemini/gemini-3-8-flash-high.html` | 132085 | READY |
-| 116 | Google | Gemini 4 Hydrogen Extra High | 12:20 | `google-deepmind/gemini/gemini-4-hydrogen-extra-high.html` | 235669 | READY |
-| 117 | Google | Gemini Helium Low | 1:48 | `google-deepmind/gemini/gemini-helium-low.html` | 86660 | READY |
-| 118 | Google | Gemini Helium High | 4:56 | `google-deepmind/gemini/gemini-helium-high.html` | 191813 | READY |
-| 119 | Google | Gemini Helium Extra High | 8:10 | `google-deepmind/gemini/gemini-helium-extra-high.html` | 277477 | READY |
-| 120 | Google | Gemini 4 Neon Low | 5:52 | `google-deepmind/gemini/gemini-4-neon-low.html` | 103166 | READY |
-| 121 | Google | Gemini 4 Neon High | 11:48 | `google-deepmind/gemini/gemini-4-neon-high.html` | 191913 | READY |
-| 122 | Google | Gemini 4 Neon Extra High | 26:46 | `google-deepmind/gemini/gemini-4-neon-extra-high.html` | 286365 | READY |
-| 123 | Google | Gemini 4 Carbon Low | 9:19 | `google-deepmind/gemini/gemini-4-carbon-low.html` | 184696 | READY |
-| 124 | Google | Gemini 4 Carbon High | 25:52 | `google-deepmind/gemini/gemini-4-carbon-high.html` | 235944 | READY |
-| 125 | Hunyuan | Hy4 Flash | 17:52 | `hunyuan/hy4-flash.html` | 77177 | READY |
-| 126 | Hunyuan | Hy4 | пусто | `hunyuan/hy4.html` | 0 | PLACEHOLDER |
-| 127 | Inception | Mercury 2 | 0:03 | `inception/mercury-2.html` | 12151 | READY |
-| 128 | Inception | Mercury 2 High | 0:13 | `inception/mercury-2-high.html` | 12005 | READY |
-| 129 | inclusionAI | Ling 3.2 Flash | пусто | `inclusionai/ling-3-2-flash.html` | 0 | PLACEHOLDER |
-| 130 | inclusionAI | Ling 3.2 Air | пусто | `inclusionai/ling-3-2-air.html` | 0 | PLACEHOLDER |
-| 131 | Kimi | Kimi K2 Thinking | 4:27 | `kimi/kimi-k2-thinking.html` | 41436 | READY |
-| 132 | Kimi | Kimi K2.5 | 1:33 | `kimi/kimi-k2-5.html` | 31916 | READY |
-| 133 | Kimi | Kimi K2.5 Thinking | 1:37 | `kimi/kimi-k2-5-thinking.html` | 32065 | READY |
-| 134 | Kimi | Kimi K2.7 Code | 1:00 | `kimi/kimi-k2-7-code.html` | 38789 | READY |
-| 135 | Kimi | Kimi K3 | 23:48 | `kimi/kimi-k3.html` | 93864 | READY |
-| 136 | Kimi | Kimi K3.1 Pro | пусто | `kimi/kimi-k3-1-pro.html` | 0 | PLACEHOLDER |
-| 137 | Kwaipilot | KAT Coder 2.5 Air | 1:29 | `kwaipilot/kat-coder-air-v2.5.html` | 42122 | READY |
-| 138 | Meituan | LongCat 2.0 | 10:44 | `meituan/longcat-2-0.html` | 34629 | READY |
-| 139 | Meta | Muse Ember 1.1 | 11:15 | `meta/muse-ember-1-1.html` | 145275 | READY |
-| 140 | Meta | Muse Spark 1.3 | 5:14 | `meta/muse-spark-1-3.html` | 69048 | READY |
-| 141 | Meta | Muse Glimmer 1.5 | пусто | `meta/muse-glimmer-1-5.html` | 0 | PLACEHOLDER |
-| 142 | MiniMax | MiniMax M2.5 | 1:17 | `minimax/minimax-m2-5.html` | 25295 | READY |
-| 143 | MiniMax | MiniMax M2.7 | 3:39 | `minimax/minimax-m2-7.html` | 61220 | READY |
-| 144 | MiniMax | MiniMax M3.1 Flash | 99:19 | `minimax/minimax-m3-1-flash.html` | 238128 | READY |
-| 145 | MiniMax | MiniMax M4 | пусто | `minimax/minimax-m4.html` | 0 | PLACEHOLDER |
-| 146 | Mistral | Devstral 2 | 1:50 | `mistral/devstral-2.html` | 71326 | READY |
-| 147 | Mistral | Ministral 3 14B | 1:53 | `mistral/ministral-3-14b.html` | 56827 | READY |
-| 148 | Mistral | Mistral Large 3 | 1:32 | `mistral/mistral-large-3.html` | 42490 | READY |
-| 149 | Mistral | Mistral Medium 3.1 | 1:26 | `mistral/mistral-medium-3-1.html` | 72655 | READY |
-| 150 | Mistral | Mistral Medium 3.5 | 0:51 | `mistral/mistral-medium-3-5.html` | 48412 | READY |
-| 151 | Mistral | Mistral Small 4 | 1:10 | `mistral/mistral-small-4.html` | 79328 | READY |
-| 152 | Mistral | Mistral Large 4 | 13:47 | `mistral/mistral-large-4-0.html` | 75485 | READY |
-| 153 | Mistral | Mistral 5 Nano | 8:26 | `mistral/mistral-5-nano.html` | 66835 | READY |
-| 154 | Mistral | Mistral 5 Flash | 11:19 | `mistral/mistral-5-flash.html` | 94167 | READY |
-| 155 | Nex AGI | Nex N2 Pro | 8:57 | `nex-agi/nex-n2-pro.html` | 51163 | READY |
-| 156 | NVIDIA | Nemotron 3 Nano | 0:52 | `nvidia/nemotron-3-nano.html` | 23136 | READY |
-| 157 | NVIDIA | Nemotron 3 Super | 2:32 | `nvidia/nemotron-3-super.html` | 23911 | READY |
-| 158 | NVIDIA | Nemotron 3 Ultra | 14:58 | `nvidia/nemotron-3-ultra.html` | 77384 | READY |
-| 159 | NVIDIA | Nemotron 3.5 Lightning | 4:30 | `nvidia/nemotron-3-5-lightning.html` | 52468 | READY |
-| 160 | NVIDIA | Nemotron 3.5 Super VL | 11:10 | `nvidia/nemotron-3-5-super-vl.html` | 56328 | READY |
-| 161 | OpenAI | GPT OSS 120B | 1:12 | `openai/gpt-oss/gpt-oss-120b.html` | 10698 | READY |
-| 162 | OpenAI | GPT 4o | 0:23 | `openai/gpt/gpt-4o.html` | 8497 | READY |
-| 163 | OpenAI | o3 | 0:50 | `openai/gpt/o3.html` | 7617 | READY |
-| 164 | OpenAI | GPT 4.1 | 1:10 | `openai/gpt/gpt-4-1.html` | 6477 | READY |
-| 165 | OpenAI | GPT 5 | 0:20 | `openai/gpt/gpt-5.html` | 7316 | READY |
-| 166 | OpenAI | GPT 5 High | 1:13 | `openai/gpt/gpt-5-high.html` | 22022 | READY |
-| 167 | OpenAI | GPT 5.1 | 0:57 | `openai/gpt/gpt-5-1.html` | 16040 | READY |
-| 168 | OpenAI | GPT 5.1 High | 3:44 | `openai/gpt/gpt-5-1-high.html` | 23981 | READY |
-| 169 | OpenAI | Codex 5.1 Max Medium | 2:50 | `openai/codex/codex-5-1-max-medium.html` | 21814 | READY |
-| 170 | OpenAI | Codex 5.1 Max Extra High | 2:20 | `openai/codex/codex-5-1-max-extra-high.html` | 20367 | READY |
-| 171 | OpenAI | GPT 5.2 | 1:11 | `openai/gpt/gpt-5-2.html` | 8021 | READY |
-| 172 | OpenAI | GPT 5.2 High | 5:12 | `openai/gpt/gpt-5-2-high.html` | 32828 | READY |
-| 173 | OpenAI | GPT 5.2 Pro | 11:46 | `openai/gpt/gpt-5-2-pro.html` | 39022 | READY |
-| 174 | OpenAI | Codex 5.2 Medium | 2:19 | `openai/codex/codex-5-2-medium.html` | 14404 | READY |
-| 175 | OpenAI | Codex 5.2 Extra High | 11:55 | `openai/codex/codex-5-2-extra-high.html` | 27813 | READY |
-| 176 | OpenAI | GPT 5.3 | 0:23 | `openai/gpt/gpt-5-3.html` | 8869 | READY |
-| 177 | OpenAI | Codex 5.3 Low | 2:45 | `openai/codex/codex-5-3-low.html` | 23210 | READY |
-| 178 | OpenAI | Codex 5.3 Medium | 4:23 | `openai/codex/codex-5-3-medium.html` | 23014 | READY |
-| 179 | OpenAI | Codex 5.3 Extra High | 21:10 | `openai/codex/codex-5-3-extra-high.html` | 42273 | READY |
-| 180 | OpenAI | GPT 5.4 Nano | 1:06 | `openai/gpt/gpt-5-4-nano.html` | 46636 | READY |
-| 181 | OpenAI | GPT 5.4 Nano Medium | 1:07 | `openai/gpt/gpt-5-4-nano-medium.html` | 47079 | READY |
-| 182 | OpenAI | GPT 5.4 Mini | 0:16 | `openai/gpt/gpt-5-4-mini.html` | 19536 | READY |
-| 183 | OpenAI | GPT 5.4 Mini Medium | 5:01 | `openai/gpt/gpt-5-4-mini-medium.html` | 36628 | READY |
-| 184 | OpenAI | GPT 5.4 Mini Extra High | 42:20 | `openai/gpt/gpt-5-4-mini-extra-high.html` | 80328 | READY |
-| 185 | OpenAI | GPT 5.4 | 1:14 | `openai/gpt/gpt-5-4.html` | 30076 | READY |
-| 186 | OpenAI | GPT 5.4 Low | 4:08 | `openai/gpt/gpt-5-4-low.html` | 32392 | READY |
-| 187 | OpenAI | GPT 5.4 Medium | 4:33 | `openai/gpt/gpt-5-4-medium.html` | 31582 | READY |
-| 188 | OpenAI | GPT 5.4 Extra High | 21:56 | `openai/gpt/gpt-5-4-extra-high.html` | 48443 | READY |
-| 189 | OpenAI | GPT 5.4 Pro | 42:00 | `openai/gpt/gpt-5-4-pro.html` | 712004 | READY |
-| 190 | OpenAI | GPT 5.5 | 0:43 | `openai/gpt/gpt-5-5.html` | 26806 | READY |
-| 191 | OpenAI | GPT 5.5 Low | 1:34 | `openai/gpt/gpt-5-5-low.html` | 14518 | READY |
-| 192 | OpenAI | GPT 5.5 Medium | 3:06 | `openai/gpt/gpt-5-5-medium.html` | 21943 | READY |
-| 193 | OpenAI | GPT 5.5 Extra High | 4:10 | `openai/gpt/gpt-5-5-extra-high.html` | 35595 | READY |
-| 194 | OpenAI | GPT 5.5 Pro | 13:23 | `openai/gpt/gpt-5-5-pro.html` | 25120 | READY |
-| 195 | OpenAI | GPT 5.6 Luna | 0:13 | `openai/gpt/gpt-5-6-luna.html` | 9889 | READY |
-| 196 | OpenAI | GPT 5.6 Luna Medium | 2:59 | `openai/gpt/gpt-5-6-luna-medium.html` | 16261 | READY |
-| 197 | OpenAI | GPT 5.6 Luna Extra High | 12:08 | `openai/gpt/gpt-5-6-luna-extra-high.html` | 39241 | READY |
-| 198 | OpenAI | GPT 5.6 Luna Pro | 11:14 | `openai/gpt/gpt-5-6-luna-pro.html` | 41318 | READY |
-| 199 | OpenAI | GPT 5.6 Terra Medium | 3:49 | `openai/gpt/gpt-5-6-terra-medium.html` | 13247 | READY |
-| 200 | OpenAI | GPT 5.6 Terra Ultra | 14:57 | `openai/gpt/gpt-5-6-terra-ultra.html` | 45661 | READY |
-| 201 | OpenAI | GPT 5.6 Sol | 8:58 | `openai/gpt/gpt-5-6-sol.html` | 33368 | READY |
-| 202 | OpenAI | GPT 5.6 Sol Medium | 6:18 | `openai/gpt/gpt-5-6-sol-medium.html` | 18054 | READY |
-| 203 | OpenAI | GPT 5.6 Sol Extra High | 9:49 | `openai/gpt/gpt-5-6-sol-extra-high.html` | 50085 | READY |
-| 204 | OpenAI | GPT 5.6 Sol Max | 26:40 | `openai/gpt/gpt-5-6-sol-max.html` | 120357 | READY |
-| 205 | OpenAI | GPT 5.6 Sol Ultra | 23:08 | `openai/gpt/gpt-5-6-sol-ultra.html` | 74921 | READY |
-| 206 | OpenAI | GPT 5.6 Sol Pro | 26:48 | `openai/gpt/gpt-5-6-sol-pro.html` | 89321 | READY |
-| 207 | OpenAI | GPT 6 Luna | 3:19 | `openai/gpt/gpt-6-luna.html` | 23585 | READY |
-| 208 | OpenAI | GPT 6 Luna Medium | 6:19 | `openai/gpt/gpt-6-luna-medium.html` | 28538 | READY |
-| 209 | OpenAI | GPT 6 Luna Extra High | 11:52 | `openai/gpt/gpt-6-luna-extra-high.html` | 711620 | READY |
-| 210 | OpenAI | GPT 6 Luna Max | 41:52 | `openai/gpt/gpt-6-luna-max.html` | 749322 | READY |
-| 211 | OpenAI | GPT 6 Sol | 5:24 | `openai/gpt/gpt-6-sol.html` | 1311147 | READY |
-| 212 | OpenAI | GPT 6 Sol Medium | 11:46 | `openai/gpt/gpt-6-sol-medium.html` | 1387510 | READY |
-| 213 | OpenAI | GPT 6 Sol Extra High | 29:47 | `openai/gpt/gpt-6-sol-extra-high.html` | 56351 | READY |
-| 214 | OpenAI | GPT 6 Sol Max | 30:49 | `openai/gpt/gpt-6-sol-max.html` | 1332426 | READY |
-| 215 | OpenAI | GPT 6 Sol Ultra | 29:38 | `openai/gpt/gpt-6-sol-ultra.html` | 57865 | READY |
-| 216 | OpenAI | GPT 6 Astra | 17:37 | `openai/gpt/gpt-6-astra.html` | 1355194 | READY |
-| 217 | OpenAI | GPT 6 Astra Medium | 12:21 | `openai/gpt/gpt-6-astra-medium.html` | 1310896 | READY |
-| 218 | OpenAI | GPT 6 Astra Extra High | 31:07 | `openai/gpt/gpt-6-astra-extra-high.html` | 759705 | READY |
-| 219 | OpenAI | GPT 6 Astra Max | 50:17 | `openai/gpt/gpt-6-astra-max.html` | 798950 | READY |
-| 220 | OpenAI | GPT 6 Astra Ultra | 27:58 | `openai/gpt/gpt-6-astra-ultra.html` | 784172 | READY |
-| 221 | OpenAI | GPT 6 Astra Pro | 30:52 | `openai/gpt/gpt-6-astra-pro.html` | 131116 | READY |
-| 222 | OpenAI | GPT 6.1 Terra | 0:48 | `openai/gpt/gpt-6-1-terra.html` | 23192 | READY |
-| 223 | OpenAI | GPT 6.1 Terra Medium | 0:58 | `openai/gpt/gpt-6-1-terra-medium.html` | 23472 | READY |
-| 224 | OpenAI | GPT 6.1 Terra Extra High | 4:00 | `openai/gpt/gpt-6-1-terra-extra-high.html` | 700720 | READY |
-| 225 | OpenAI | GPT 6.1 Terra Max | 11:55 | `openai/gpt/gpt-6-1-terra-max.html` | 671065 | READY |
-| 226 | OpenAI | GPT 6.1 Terra Ultra | 5:23 | `openai/gpt/gpt-6-1-terra-ultra.html` | 677904 | READY |
-| 227 | OpenAI | GPT 6.1 Sol | 16:58 | `openai/gpt/gpt-6-1-sol.html` | 53815 | READY |
-| 228 | OpenAI | GPT 6.1 Sol Medium | 14:44 | `openai/gpt/gpt-6-1-sol-medium.html` | 53862 | READY |
-| 229 | OpenAI | GPT 6.1 Sol Extra High | 47:47 | `openai/gpt/gpt-6-1-sol-extra-high.html` | 776199 | READY |
-| 230 | OpenAI | GPT 6.1 Sol Max | 83:07 | `openai/gpt/gpt-6-1-sol-max.html` | 121686 | READY |
-| 231 | OpenAI | GPT 6.1 Sol Ultra | 48:41 | `openai/gpt/gpt-6-1-sol-ultra.html` | 752896 | READY |
-| 232 | OpenAI | GPT 6.2 Sol | 7:13 | `openai/gpt/gpt-6-2-sol.html` | 43170 | READY |
-| 233 | OpenAI | GPT 6.2 Sol Medium | 8:02 | `openai/gpt/gpt-6-2-sol-medium.html` | 39439 | READY |
-| 234 | OpenAI | GPT 6.2 Sol Extra High | 23:50 | `openai/gpt/gpt-6-2-sol-extra-high.html` | 89426 | READY |
-| 235 | OpenAI | GPT 6.2 Sol Max | 30:48 | `openai/gpt/gpt-6-2-sol-max.html` | 130139 | READY |
-| 236 | OpenAI | GPT 6.2 Astra | 3:25 | `openai/gpt/gpt-6-2-astra.html` | 18937 | READY |
-| 237 | OpenAI | GPT 6.2 Astra Medium | пусто | `openai/gpt/gpt-6-2-astra-medium.html` | 0 | PLACEHOLDER |
-| 238 | OpenAI | GPT 6.2 Astra Extra High | пусто | `openai/gpt/gpt-6-2-astra-extra-high.html` | 0 | PLACEHOLDER |
-| 239 | OpenAI | GPT 6.2 Astra Max | 92:33 | `openai/gpt/gpt-6-2-astra-max.html` | 195088 | READY |
-| 240 | OpenAI | GPT 6.3 Astra | 6:13 | `openai/gpt/gpt-6-3-astra.html` | 741722 | READY |
-| 241 | OpenAI | GPT 6.3 Astra Medium | 9:05 | `openai/gpt/gpt-6-3-astra-medium.html` | 532798 | READY |
-| 242 | OpenAI | GPT 6.3 Astra Extra High | 23:36 | `openai/gpt/gpt-6-3-astra-extra-high.html` | 607921 | READY |
-| 243 | OpenAI | GPT 6.3 Astra Max | 28:16 | `openai/gpt/gpt-6-3-astra-max.html` | 118667 | READY |
-| 244 | OpenAI | GPT 6.3 Astra Persistent | пусто | `openai/gpt/gpt-6-3-astra-persistent.html` | 0 | PLACEHOLDER |
-| 245 | Poolside | Laguna XS 2.1 | 2:25 | `poolside/laguna-xs-2-1.html` | 29318 | READY |
-| 246 | Prime Intellect | INTELLECT-4 | 58:54 | `prime-intellect/intellect-4.html` | 63560 | READY |
-| 247 | Recursive | Flint 1.1 | 37:41 | `recursive/flint-1-1.html` | 38268 | READY |
-| 248 | StepFun | Step 3.5 Flash | 5:08 | `stepfun/step-3-5-flash.html` | 47212 | READY |
-| 249 | StepFun | Step 3.7 Flash | 3:16 | `stepfun/step-3-7-flash.html` | 54292 | READY |
-| 250 | StepFun | Step 5 | пусто | `stepfun/step-5.html` | 0 | PLACEHOLDER |
-| 251 | Subquadratic | SubQ Savant 1.4 | 86:41 | `subquadratic/subq-savant-1-4.html` | 159769 | READY |
-| 252 | Thinking Machines | Inkling 2 Small | 37:16 | `thinking-machines/inkling-2-small.html` | 154061 | READY |
-| 253 | Windsurf | SWE-1.5 Fast | 0:14 | `windsurf/swe-1-5-fast.html` | 35408 | READY |
-| 254 | Windsurf | SWE-1.5 | 0:57 | `windsurf/swe-1-5.html` | 26301 | READY |
-| 255 | Windsurf | SWE-2.0 | 21:16 | `windsurf/swe-2-0.html` | 675207 | READY |
-| 256 | xAI | Grok 4 | 1:49 | `xai/grok-4.html` | 15670 | READY |
-| 257 | xAI | Grok 4.1 Fast | 0:40 | `xai/grok-4-1-fast.html` | 25927 | READY |
-| 258 | xAI | Grok 4.1 Fast Thinking | 2:12 | `xai/grok-4-1-fast-thinking.html` | 28885 | READY |
-| 259 | xAI | Grok 4.1 | 0:47 | `xai/grok-4-1.html` | 17002 | READY |
-| 260 | xAI | Grok 4.1 Thinking | 4:07 | `xai/grok-4-1-thinking.html` | 18012 | READY |
-| 261 | xAI | Grok 4.20 Medium | 1:46 | `xai/grok-4-20-medium.html` | 21887 | READY |
-| 262 | xAI | Grok 4.20 Extra High | 1:44 | `xai/grok-4-20-extra-high.html` | 33458 | READY |
-| 263 | xAI | Grok Build 0.1 | 3:11 | `xai/grok-build-0-1.html` | 22350 | READY |
-| 264 | xAI | Grok 4.5 High | 6:42 | `xai/grok-4-5-high.html` | 58089 | READY |
-| 265 | xAI | Grok 4.6 Extra High (OpenCode) | 9:43 | `xai/grok-4-6-extra-high-opencode.html` | 58671 | READY |
-| 266 | xAI | Grok 4.6 Extra High (Codex) | 63:28 | `xai/grok-4-6-extra-high-codex.html` | 43921 | READY |
-| 267 | xAI | Grok 4.6 Extra High (Grok Build) | 22:49 | `xai/grok-4-6-extra-high-grok-build.html` | 116867 | READY |
-| 268 | xAI | Grok 4.7 Low | 14:11 | `xai/grok-4-7-low.html` | 80711 | READY |
-| 269 | xAI | Grok 4.7 Medium | 29:49 | `xai/grok-4-7-medium.html` | 130054 | READY |
-| 270 | xAI | Grok 4.7 High | 30:04 | `xai/grok-4-7-high.html` | 125030 | READY |
-| 271 | xAI | Grok 4.7 Extra High | 43:51 | `xai/grok-4-7-extra-high.html` | 164644 | READY |
-| 272 | Xiaomi | MiMo V2 Flash | 0:43 | `xiaomi/mimo-v2-flash.html` | 35345 | READY |
-| 273 | Xiaomi | MiMo V2 Omni | 1:30 | `xiaomi/mimo-v2-omni.html` | 36611 | READY |
-| 274 | Xiaomi | MiMo V2 Pro | 3:13 | `xiaomi/mimo-v2-pro.html` | 32130 | READY |
-| 275 | Xiaomi | MiMo V2.5 Flash | 3:24 | `xiaomi/mimo-v2-5-flash.html` | 22175 | READY |
-| 276 | Xiaomi | MiMo V2.5 Pro | 4:59 | `xiaomi/mimo-v2-5-pro.html` | 26219 | READY |
-| 277 | Xiaomi | MiMo V2.6 Flash | 227:40 | `xiaomi/mimo-v2-6-flash.html` | 179604 | READY |
-| 278 | Xiaomi | MiMo V2.6 Pro | пусто | `xiaomi/mimo-v2-6-pro.html` | 0 | PLACEHOLDER |
-| 279 | Z.ai | GLM 4.5 Air Thinking | 1:28 | `z-ai/glm-4-5-air-thinking.html` | 26093 | READY |
-| 280 | Z.ai | GLM 4.5 Thinking | 1:40 | `z-ai/glm-4-5-thinking.html` | 28913 | READY |
-| 281 | Z.ai | GLM 4.6 Thinking | 4:35 | `z-ai/glm-4-6-thinking.html` | 38595 | READY |
-| 282 | Z.ai | GLM 4.6V Thinking | 1:50 | `z-ai/glm-4-6v-thinking.html` | 26355 | READY |
-| 283 | Z.ai | GLM 4.7 Flash | 1:21 | `z-ai/glm-4-7-flash.html` | 21828 | READY |
-| 284 | Z.ai | GLM 4.7 | 2:27 | `z-ai/glm-4-7.html` | 35817 | READY |
-| 285 | Z.ai | GLM 4.7 Thinking | 2:51 | `z-ai/glm-4-7-thinking.html` | 29023 | READY |
-| 286 | Z.ai | GLM 5 | 2:57 | `z-ai/glm-5.html` | 42193 | READY |
-| 287 | Z.ai | GLM 5 Thinking | 6:35 | `z-ai/glm-5-thinking.html` | 34580 | READY |
-| 288 | Z.ai | GLM 5.1 | 1:48 | `z-ai/glm-5-1.html` | 35978 | READY |
-| 289 | Z.ai | GLM 5.1 Thinking | 17:20 | `z-ai/glm-5-1-thinking.html` | 37950 | READY |
-| 290 | Z.ai | GLM 5.3 Flash | 108:00 | `z-ai/glm-5-3-flash.html` | 116684 | READY |
-| 291 | Z.ai | GLM 5.3 | 27:49 | `z-ai/glm-5-3.html` | 94094 | READY |
-| 292 | Z.ai | GLM 5.4 | пусто | `z-ai/glm-5-4.html` | 0 | PLACEHOLDER |
+| 75 | Anthropic | Claude Opus 5.6 Extra High | пусто | `anthropic/claude-opus-5-6-extra-high.html` | 0 | PLACEHOLDER |
+| 76 | Anthropic | Claude Opus 5.6 Max | 106:01 | `anthropic/claude-opus-5-6-max.html` | 563944 | READY |
+| 77 | Baidu | ERNIE 4.5 Turbo Thinking | 2:27 | `baidu/ernie-4-5-turbo-thinking.html` | 19234 | READY |
+| 78 | Baidu | ERNIE X1.1 Thinking | 4:06 | `baidu/ernie-x1-1-thinking.html` | 15196 | READY |
+| 79 | Baidu | ERNIE 5 Thinking | 4:14 | `baidu/ernie-5-thinking.html` | 31377 | READY |
+| 80 | Cursor | Composer 1 | 0:25 | `cursor/composer-1.html` | 29571 | READY |
+| 81 | Cursor | Composer 2.5 | 1:45 | `cursor/composer-2-5.html` | 33823 | READY |
+| 82 | DeepSeek | DeepSeek V3 | 0:35 | `deepseek/deepseek-3.html` | 8915 | READY |
+| 83 | DeepSeek | DeepSeek V3.2 | 5:34 | `deepseek/deepseek-3-2.html` | 46903 | READY |
+| 84 | DeepSeek | DeepSeek V3.2 DeepThink | 5:20 | `deepseek/deepseek-3-2-thinking.html` | 47386 | READY |
+| 85 | DeepSeek | DeepSeek V4 Flash | 72:27 | `deepseek/deepseek-v4-flash.html` | 98919 | READY |
+| 86 | DeepSeek | DeepSeek V4.1 Flash | 94:43 | `deepseek/deepseek-v4-1-flash.html` | 191362 | READY |
+| 87 | DeepSeek | DeepSeek V4.1 Flash 1214 | 100:02 | `deepseek/deepseek-v4-1-flash-1214.html` | 984824 | READY |
+| 88 | Google | Gemini 2 Flash | 0:24 | `google-deepmind/gemini/gemini-2-flash.html` | 14135 | READY |
+| 89 | Google | Gemini 2.5 Flash | 0:15 | `google-deepmind/gemini/gemini-2-5-flash.html` | 14874 | READY |
+| 90 | Google | Gemini 2.5 Pro | 0:52 | `google-deepmind/gemini/gemini-2-5-pro.html` | 17364 | READY |
+| 91 | Google | Gemma 3 27B | 1:11 | `google-deepmind/gemma/gemma-3-27b.html` | 8988 | READY |
+| 92 | Google | Gemma 4 31B | 2:57 | `google-deepmind/gemma/gemma-4-31b.html` | 19572 | READY |
+| 93 | Google | Gemini 3 Flash Minimal | 0:22 | `google-deepmind/gemini/gemini-3-flash-minimal.html` | 12727 | READY |
+| 94 | Google | Gemini 3 Flash High | 0:28 | `google-deepmind/gemini/gemini-3-flash-high.html` | 13869 | READY |
+| 95 | Google | Gemini 3 Pro Low | 0:56 | `google-deepmind/gemini/gemini-3-pro-low.html` | 20225 | READY |
+| 96 | Google | Gemini 3 Pro High | 1:14 | `google-deepmind/gemini/gemini-3-pro-high.html` | 18390 | READY |
+| 97 | Google | Gemini 3.1 Flash Lite Minimal | 0:08 | `google-deepmind/gemini/gemini-3-1-flash-lite-minimal.html` | 7560 | READY |
+| 98 | Google | Gemini 3.1 Flash Lite High | 0:15 | `google-deepmind/gemini/gemini-3-1-flash-lite-high.html` | 8672 | READY |
+| 99 | Google | Gemini 3.1 Pro Low | 1:00 | `google-deepmind/gemini/gemini-3-1-pro-low.html` | 20759 | READY |
+| 100 | Google | Gemini 3.1 Pro Medium | 1:51 | `google-deepmind/gemini/gemini-3-1-pro-medium.html` | 21635 | READY |
+| 101 | Google | Gemini 3.1 Pro High | 2:30 | `google-deepmind/gemini/gemini-3-1-pro-high.html` | 24523 | READY |
+| 102 | Google | Gemini 3.5 Flash Lite Low | 0:22 | `google-deepmind/gemini/gemini-3-5-flash-lite-low.html` | 32083 | READY |
+| 103 | Google | Gemini 3.5 Flash Lite Medium | 0:33 | `google-deepmind/gemini/gemini-3-5-flash-lite-medium.html` | 38054 | READY |
+| 104 | Google | Gemini 3.5 Flash Lite High | 0:37 | `google-deepmind/gemini/gemini-3-5-flash-lite-high.html` | 51108 | READY |
+| 105 | Google | Gemini 3.5 Flash Minimal | 0:31 | `google-deepmind/gemini/gemini-3-5-flash-minimal.html` | 36716 | READY |
+| 106 | Google | Gemini 3.5 Flash Medium | 1:42 | `google-deepmind/gemini/gemini-3-5-flash-medium.html` | 40879 | READY |
+| 107 | Google | Gemini 3.5 Flash High | 2:22 | `google-deepmind/gemini/gemini-3-5-flash-high.html` | 51064 | READY |
+| 108 | Google | Gemini 3.6 Flash Low | 0:50 | `google-deepmind/gemini/gemini-3-6-flash-low.html` | 48339 | READY |
+| 109 | Google | Gemini 3.6 Flash Medium | 1:11 | `google-deepmind/gemini/gemini-3-6-flash-medium.html` | 53487 | READY |
+| 110 | Google | Gemini 3.6 Flash High | 0:43 | `google-deepmind/gemini/gemini-3-6-flash-high.html` | 63221 | READY |
+| 111 | Google | Gemini 3.7 Flash Low | 0:59 | `google-deepmind/gemini/gemini-3-7-flash-low.html` | 103411 | READY |
+| 112 | Google | Gemini 3.7 Flash Medium | 1:03 | `google-deepmind/gemini/gemini-3-7-flash-medium.html` | 105103 | READY |
+| 113 | Google | Gemini 3.7 Flash High | 2:15 | `google-deepmind/gemini/gemini-3-7-flash-high.html` | 114511 | READY |
+| 114 | Google | Gemini 3.8 Flash Low | 1:07 | `google-deepmind/gemini/gemini-3-8-flash-low.html` | 58626 | READY |
+| 115 | Google | Gemini 3.8 Flash Medium | 6:20 | `google-deepmind/gemini/gemini-3-8-flash-medium.html` | 137294 | READY |
+| 116 | Google | Gemini 3.8 Flash High | 8:13 | `google-deepmind/gemini/gemini-3-8-flash-high.html` | 132085 | READY |
+| 117 | Google | Gemini 4 Hydrogen Extra High | 12:20 | `google-deepmind/gemini/gemini-4-hydrogen-extra-high.html` | 235669 | READY |
+| 118 | Google | Gemini Helium Low | 1:48 | `google-deepmind/gemini/gemini-helium-low.html` | 86660 | READY |
+| 119 | Google | Gemini Helium High | 4:56 | `google-deepmind/gemini/gemini-helium-high.html` | 191813 | READY |
+| 120 | Google | Gemini Helium Extra High | 8:10 | `google-deepmind/gemini/gemini-helium-extra-high.html` | 277477 | READY |
+| 121 | Google | Gemini 4 Neon Low | 5:52 | `google-deepmind/gemini/gemini-4-neon-low.html` | 103166 | READY |
+| 122 | Google | Gemini 4 Neon High | 11:48 | `google-deepmind/gemini/gemini-4-neon-high.html` | 191913 | READY |
+| 123 | Google | Gemini 4 Neon Extra High | 26:46 | `google-deepmind/gemini/gemini-4-neon-extra-high.html` | 286365 | READY |
+| 124 | Google | Gemini 4 Carbon Low | 9:19 | `google-deepmind/gemini/gemini-4-carbon-low.html` | 184696 | READY |
+| 125 | Google | Gemini 4 Carbon High | 25:52 | `google-deepmind/gemini/gemini-4-carbon-high.html` | 235944 | READY |
+| 126 | Hunyuan | Hy4 Flash | 17:52 | `hunyuan/hy4-flash.html` | 77177 | READY |
+| 127 | Hunyuan | Hy4 | пусто | `hunyuan/hy4.html` | 0 | PLACEHOLDER |
+| 128 | Inception | Mercury 2 | 0:03 | `inception/mercury-2.html` | 12151 | READY |
+| 129 | Inception | Mercury 2 High | 0:13 | `inception/mercury-2-high.html` | 12005 | READY |
+| 130 | inclusionAI | Ling 3.2 Flash | пусто | `inclusionai/ling-3-2-flash.html` | 0 | PLACEHOLDER |
+| 131 | inclusionAI | Ling 3.2 Air | пусто | `inclusionai/ling-3-2-air.html` | 0 | PLACEHOLDER |
+| 132 | Kimi | Kimi K2 Thinking | 4:27 | `kimi/kimi-k2-thinking.html` | 41436 | READY |
+| 133 | Kimi | Kimi K2.5 | 1:33 | `kimi/kimi-k2-5.html` | 31916 | READY |
+| 134 | Kimi | Kimi K2.5 Thinking | 1:37 | `kimi/kimi-k2-5-thinking.html` | 32065 | READY |
+| 135 | Kimi | Kimi K2.7 Code | 1:00 | `kimi/kimi-k2-7-code.html` | 38789 | READY |
+| 136 | Kimi | Kimi K3 | 23:48 | `kimi/kimi-k3.html` | 93864 | READY |
+| 137 | Kimi | Kimi K3.1 Pro | пусто | `kimi/kimi-k3-1-pro.html` | 0 | PLACEHOLDER |
+| 138 | Kwaipilot | KAT Coder 2.5 Air | 1:29 | `kwaipilot/kat-coder-air-v2.5.html` | 42122 | READY |
+| 139 | Meituan | LongCat 2.0 | 10:44 | `meituan/longcat-2-0.html` | 34629 | READY |
+| 140 | Meta | Muse Ember 1.1 | 11:15 | `meta/muse-ember-1-1.html` | 145275 | READY |
+| 141 | Meta | Muse Spark 1.3 | 5:14 | `meta/muse-spark-1-3.html` | 69048 | READY |
+| 142 | Meta | Muse Glimmer 1.5 | пусто | `meta/muse-glimmer-1-5.html` | 0 | PLACEHOLDER |
+| 143 | MiniMax | MiniMax M2.5 | 1:17 | `minimax/minimax-m2-5.html` | 25295 | READY |
+| 144 | MiniMax | MiniMax M2.7 | 3:39 | `minimax/minimax-m2-7.html` | 61220 | READY |
+| 145 | MiniMax | MiniMax M3.1 Flash | 99:19 | `minimax/minimax-m3-1-flash.html` | 238128 | READY |
+| 146 | MiniMax | MiniMax M4 | пусто | `minimax/minimax-m4.html` | 0 | PLACEHOLDER |
+| 147 | Mistral | Devstral 2 | 1:50 | `mistral/devstral-2.html` | 71326 | READY |
+| 148 | Mistral | Ministral 3 14B | 1:53 | `mistral/ministral-3-14b.html` | 56827 | READY |
+| 149 | Mistral | Mistral Large 3 | 1:32 | `mistral/mistral-large-3.html` | 42490 | READY |
+| 150 | Mistral | Mistral Medium 3.1 | 1:26 | `mistral/mistral-medium-3-1.html` | 72655 | READY |
+| 151 | Mistral | Mistral Medium 3.5 | 0:51 | `mistral/mistral-medium-3-5.html` | 48412 | READY |
+| 152 | Mistral | Mistral Small 4 | 1:10 | `mistral/mistral-small-4.html` | 79328 | READY |
+| 153 | Mistral | Mistral Large 4 | 13:47 | `mistral/mistral-large-4-0.html` | 75485 | READY |
+| 154 | Mistral | Mistral 5 Nano | 8:26 | `mistral/mistral-5-nano.html` | 66835 | READY |
+| 155 | Mistral | Mistral 5 Flash | 11:19 | `mistral/mistral-5-flash.html` | 94167 | READY |
+| 156 | Nex AGI | Nex N2 Pro | 8:57 | `nex-agi/nex-n2-pro.html` | 51163 | READY |
+| 157 | NVIDIA | Nemotron 3 Nano | 0:52 | `nvidia/nemotron-3-nano.html` | 23136 | READY |
+| 158 | NVIDIA | Nemotron 3 Super | 2:32 | `nvidia/nemotron-3-super.html` | 23911 | READY |
+| 159 | NVIDIA | Nemotron 3 Ultra | 14:58 | `nvidia/nemotron-3-ultra.html` | 77384 | READY |
+| 160 | NVIDIA | Nemotron 3.5 Lightning | 4:30 | `nvidia/nemotron-3-5-lightning.html` | 52468 | READY |
+| 161 | NVIDIA | Nemotron 3.5 Super VL | 11:10 | `nvidia/nemotron-3-5-super-vl.html` | 56328 | READY |
+| 162 | OpenAI | GPT OSS 120B | 1:12 | `openai/gpt-oss/gpt-oss-120b.html` | 10698 | READY |
+| 163 | OpenAI | GPT 4o | 0:23 | `openai/gpt/gpt-4o.html` | 8497 | READY |
+| 164 | OpenAI | o3 | 0:50 | `openai/gpt/o3.html` | 7617 | READY |
+| 165 | OpenAI | GPT 4.1 | 1:10 | `openai/gpt/gpt-4-1.html` | 6477 | READY |
+| 166 | OpenAI | GPT 5 | 0:20 | `openai/gpt/gpt-5.html` | 7316 | READY |
+| 167 | OpenAI | GPT 5 High | 1:13 | `openai/gpt/gpt-5-high.html` | 22022 | READY |
+| 168 | OpenAI | GPT 5.1 | 0:57 | `openai/gpt/gpt-5-1.html` | 16040 | READY |
+| 169 | OpenAI | GPT 5.1 High | 3:44 | `openai/gpt/gpt-5-1-high.html` | 23981 | READY |
+| 170 | OpenAI | Codex 5.1 Max Medium | 2:50 | `openai/codex/codex-5-1-max-medium.html` | 21814 | READY |
+| 171 | OpenAI | Codex 5.1 Max Extra High | 2:20 | `openai/codex/codex-5-1-max-extra-high.html` | 20367 | READY |
+| 172 | OpenAI | GPT 5.2 | 1:11 | `openai/gpt/gpt-5-2.html` | 8021 | READY |
+| 173 | OpenAI | GPT 5.2 High | 5:12 | `openai/gpt/gpt-5-2-high.html` | 32828 | READY |
+| 174 | OpenAI | GPT 5.2 Pro | 11:46 | `openai/gpt/gpt-5-2-pro.html` | 39022 | READY |
+| 175 | OpenAI | Codex 5.2 Medium | 2:19 | `openai/codex/codex-5-2-medium.html` | 14404 | READY |
+| 176 | OpenAI | Codex 5.2 Extra High | 11:55 | `openai/codex/codex-5-2-extra-high.html` | 27813 | READY |
+| 177 | OpenAI | GPT 5.3 | 0:23 | `openai/gpt/gpt-5-3.html` | 8869 | READY |
+| 178 | OpenAI | Codex 5.3 Low | 2:45 | `openai/codex/codex-5-3-low.html` | 23210 | READY |
+| 179 | OpenAI | Codex 5.3 Medium | 4:23 | `openai/codex/codex-5-3-medium.html` | 23014 | READY |
+| 180 | OpenAI | Codex 5.3 Extra High | 21:10 | `openai/codex/codex-5-3-extra-high.html` | 42273 | READY |
+| 181 | OpenAI | GPT 5.4 Nano | 1:06 | `openai/gpt/gpt-5-4-nano.html` | 46636 | READY |
+| 182 | OpenAI | GPT 5.4 Nano Medium | 1:07 | `openai/gpt/gpt-5-4-nano-medium.html` | 47079 | READY |
+| 183 | OpenAI | GPT 5.4 Mini | 0:16 | `openai/gpt/gpt-5-4-mini.html` | 19536 | READY |
+| 184 | OpenAI | GPT 5.4 Mini Medium | 5:01 | `openai/gpt/gpt-5-4-mini-medium.html` | 36628 | READY |
+| 185 | OpenAI | GPT 5.4 Mini Extra High | 42:20 | `openai/gpt/gpt-5-4-mini-extra-high.html` | 80328 | READY |
+| 186 | OpenAI | GPT 5.4 | 1:14 | `openai/gpt/gpt-5-4.html` | 30076 | READY |
+| 187 | OpenAI | GPT 5.4 Low | 4:08 | `openai/gpt/gpt-5-4-low.html` | 32392 | READY |
+| 188 | OpenAI | GPT 5.4 Medium | 4:33 | `openai/gpt/gpt-5-4-medium.html` | 31582 | READY |
+| 189 | OpenAI | GPT 5.4 Extra High | 21:56 | `openai/gpt/gpt-5-4-extra-high.html` | 48443 | READY |
+| 190 | OpenAI | GPT 5.4 Pro | 42:00 | `openai/gpt/gpt-5-4-pro.html` | 712004 | READY |
+| 191 | OpenAI | GPT 5.5 | 0:43 | `openai/gpt/gpt-5-5.html` | 26806 | READY |
+| 192 | OpenAI | GPT 5.5 Low | 1:34 | `openai/gpt/gpt-5-5-low.html` | 14518 | READY |
+| 193 | OpenAI | GPT 5.5 Medium | 3:06 | `openai/gpt/gpt-5-5-medium.html` | 21943 | READY |
+| 194 | OpenAI | GPT 5.5 Extra High | 4:10 | `openai/gpt/gpt-5-5-extra-high.html` | 35595 | READY |
+| 195 | OpenAI | GPT 5.5 Pro | 13:23 | `openai/gpt/gpt-5-5-pro.html` | 25120 | READY |
+| 196 | OpenAI | GPT 5.6 Luna | 0:13 | `openai/gpt/gpt-5-6-luna.html` | 9889 | READY |
+| 197 | OpenAI | GPT 5.6 Luna Medium | 2:59 | `openai/gpt/gpt-5-6-luna-medium.html` | 16261 | READY |
+| 198 | OpenAI | GPT 5.6 Luna Extra High | 12:08 | `openai/gpt/gpt-5-6-luna-extra-high.html` | 39241 | READY |
+| 199 | OpenAI | GPT 5.6 Luna Pro | 11:14 | `openai/gpt/gpt-5-6-luna-pro.html` | 41318 | READY |
+| 200 | OpenAI | GPT 5.6 Terra Medium | 3:49 | `openai/gpt/gpt-5-6-terra-medium.html` | 13247 | READY |
+| 201 | OpenAI | GPT 5.6 Terra Ultra | 14:57 | `openai/gpt/gpt-5-6-terra-ultra.html` | 45661 | READY |
+| 202 | OpenAI | GPT 5.6 Sol | 8:58 | `openai/gpt/gpt-5-6-sol.html` | 33368 | READY |
+| 203 | OpenAI | GPT 5.6 Sol Medium | 6:18 | `openai/gpt/gpt-5-6-sol-medium.html` | 18054 | READY |
+| 204 | OpenAI | GPT 5.6 Sol Extra High | 9:49 | `openai/gpt/gpt-5-6-sol-extra-high.html` | 50085 | READY |
+| 205 | OpenAI | GPT 5.6 Sol Max | 26:40 | `openai/gpt/gpt-5-6-sol-max.html` | 120357 | READY |
+| 206 | OpenAI | GPT 5.6 Sol Ultra | 23:08 | `openai/gpt/gpt-5-6-sol-ultra.html` | 74921 | READY |
+| 207 | OpenAI | GPT 5.6 Sol Pro | 26:48 | `openai/gpt/gpt-5-6-sol-pro.html` | 89321 | READY |
+| 208 | OpenAI | GPT 6 Luna | 3:19 | `openai/gpt/gpt-6-luna.html` | 23585 | READY |
+| 209 | OpenAI | GPT 6 Luna Medium | 6:19 | `openai/gpt/gpt-6-luna-medium.html` | 28538 | READY |
+| 210 | OpenAI | GPT 6 Luna Extra High | 11:52 | `openai/gpt/gpt-6-luna-extra-high.html` | 711620 | READY |
+| 211 | OpenAI | GPT 6 Luna Max | 41:52 | `openai/gpt/gpt-6-luna-max.html` | 749322 | READY |
+| 212 | OpenAI | GPT 6 Sol | 5:24 | `openai/gpt/gpt-6-sol.html` | 1311147 | READY |
+| 213 | OpenAI | GPT 6 Sol Medium | 11:46 | `openai/gpt/gpt-6-sol-medium.html` | 1387510 | READY |
+| 214 | OpenAI | GPT 6 Sol Extra High | 29:47 | `openai/gpt/gpt-6-sol-extra-high.html` | 56351 | READY |
+| 215 | OpenAI | GPT 6 Sol Max | 30:49 | `openai/gpt/gpt-6-sol-max.html` | 1332426 | READY |
+| 216 | OpenAI | GPT 6 Sol Ultra | 29:38 | `openai/gpt/gpt-6-sol-ultra.html` | 57865 | READY |
+| 217 | OpenAI | GPT 6 Astra | 17:37 | `openai/gpt/gpt-6-astra.html` | 1355194 | READY |
+| 218 | OpenAI | GPT 6 Astra Medium | 12:21 | `openai/gpt/gpt-6-astra-medium.html` | 1310896 | READY |
+| 219 | OpenAI | GPT 6 Astra Extra High | 31:07 | `openai/gpt/gpt-6-astra-extra-high.html` | 759705 | READY |
+| 220 | OpenAI | GPT 6 Astra Max | 50:17 | `openai/gpt/gpt-6-astra-max.html` | 798950 | READY |
+| 221 | OpenAI | GPT 6 Astra Ultra | 27:58 | `openai/gpt/gpt-6-astra-ultra.html` | 784172 | READY |
+| 222 | OpenAI | GPT 6 Astra Pro | 30:52 | `openai/gpt/gpt-6-astra-pro.html` | 131116 | READY |
+| 223 | OpenAI | GPT 6.1 Terra | 0:48 | `openai/gpt/gpt-6-1-terra.html` | 23192 | READY |
+| 224 | OpenAI | GPT 6.1 Terra Medium | 0:58 | `openai/gpt/gpt-6-1-terra-medium.html` | 23472 | READY |
+| 225 | OpenAI | GPT 6.1 Terra Extra High | 4:00 | `openai/gpt/gpt-6-1-terra-extra-high.html` | 700720 | READY |
+| 226 | OpenAI | GPT 6.1 Terra Max | 11:55 | `openai/gpt/gpt-6-1-terra-max.html` | 671065 | READY |
+| 227 | OpenAI | GPT 6.1 Terra Ultra | 5:23 | `openai/gpt/gpt-6-1-terra-ultra.html` | 677904 | READY |
+| 228 | OpenAI | GPT 6.1 Sol | 16:58 | `openai/gpt/gpt-6-1-sol.html` | 53815 | READY |
+| 229 | OpenAI | GPT 6.1 Sol Medium | 14:44 | `openai/gpt/gpt-6-1-sol-medium.html` | 53862 | READY |
+| 230 | OpenAI | GPT 6.1 Sol Extra High | 47:47 | `openai/gpt/gpt-6-1-sol-extra-high.html` | 776199 | READY |
+| 231 | OpenAI | GPT 6.1 Sol Max | 83:07 | `openai/gpt/gpt-6-1-sol-max.html` | 121686 | READY |
+| 232 | OpenAI | GPT 6.1 Sol Ultra | 48:41 | `openai/gpt/gpt-6-1-sol-ultra.html` | 752896 | READY |
+| 233 | OpenAI | GPT 6.2 Sol | 7:13 | `openai/gpt/gpt-6-2-sol.html` | 43170 | READY |
+| 234 | OpenAI | GPT 6.2 Sol Medium | 8:02 | `openai/gpt/gpt-6-2-sol-medium.html` | 39439 | READY |
+| 235 | OpenAI | GPT 6.2 Sol Extra High | 23:50 | `openai/gpt/gpt-6-2-sol-extra-high.html` | 89426 | READY |
+| 236 | OpenAI | GPT 6.2 Sol Max | 30:48 | `openai/gpt/gpt-6-2-sol-max.html` | 130139 | READY |
+| 237 | OpenAI | GPT 6.2 Astra | 3:25 | `openai/gpt/gpt-6-2-astra.html` | 18937 | READY |
+| 238 | OpenAI | GPT 6.2 Astra Medium | пусто | `openai/gpt/gpt-6-2-astra-medium.html` | 0 | PLACEHOLDER |
+| 239 | OpenAI | GPT 6.2 Astra Extra High | пусто | `openai/gpt/gpt-6-2-astra-extra-high.html` | 0 | PLACEHOLDER |
+| 240 | OpenAI | GPT 6.2 Astra Max | 92:33 | `openai/gpt/gpt-6-2-astra-max.html` | 195088 | READY |
+| 241 | OpenAI | GPT 6.3 Astra | 6:13 | `openai/gpt/gpt-6-3-astra.html` | 741722 | READY |
+| 242 | OpenAI | GPT 6.3 Astra Medium | 9:05 | `openai/gpt/gpt-6-3-astra-medium.html` | 532798 | READY |
+| 243 | OpenAI | GPT 6.3 Astra Extra High | 23:36 | `openai/gpt/gpt-6-3-astra-extra-high.html` | 607921 | READY |
+| 244 | OpenAI | GPT 6.3 Astra Max | 28:16 | `openai/gpt/gpt-6-3-astra-max.html` | 118667 | READY |
+| 245 | OpenAI | GPT 6.3 Astra Persistent | пусто | `openai/gpt/gpt-6-3-astra-persistent.html` | 0 | PLACEHOLDER |
+| 246 | Poolside | Laguna XS 2.1 | 2:25 | `poolside/laguna-xs-2-1.html` | 29318 | READY |
+| 247 | Prime Intellect | INTELLECT-4 | 58:54 | `prime-intellect/intellect-4.html` | 63560 | READY |
+| 248 | Recursive | Flint 1.1 | 37:41 | `recursive/flint-1-1.html` | 38268 | READY |
+| 249 | StepFun | Step 3.5 Flash | 5:08 | `stepfun/step-3-5-flash.html` | 47212 | READY |
+| 250 | StepFun | Step 3.7 Flash | 3:16 | `stepfun/step-3-7-flash.html` | 54292 | READY |
+| 251 | StepFun | Step 5 | пусто | `stepfun/step-5.html` | 0 | PLACEHOLDER |
+| 252 | Subquadratic | SubQ Savant 1.4 | 86:41 | `subquadratic/subq-savant-1-4.html` | 159769 | READY |
+| 253 | Thinking Machines | Inkling 2 Small | 37:16 | `thinking-machines/inkling-2-small.html` | 154061 | READY |
+| 254 | Windsurf | SWE-1.5 Fast | 0:14 | `windsurf/swe-1-5-fast.html` | 35408 | READY |
+| 255 | Windsurf | SWE-1.5 | 0:57 | `windsurf/swe-1-5.html` | 26301 | READY |
+| 256 | Windsurf | SWE-2.0 | 21:16 | `windsurf/swe-2-0.html` | 675207 | READY |
+| 257 | xAI | Grok 4 | 1:49 | `xai/grok-4.html` | 15670 | READY |
+| 258 | xAI | Grok 4.1 Fast | 0:40 | `xai/grok-4-1-fast.html` | 25927 | READY |
+| 259 | xAI | Grok 4.1 Fast Thinking | 2:12 | `xai/grok-4-1-fast-thinking.html` | 28885 | READY |
+| 260 | xAI | Grok 4.1 | 0:47 | `xai/grok-4-1.html` | 17002 | READY |
+| 261 | xAI | Grok 4.1 Thinking | 4:07 | `xai/grok-4-1-thinking.html` | 18012 | READY |
+| 262 | xAI | Grok 4.20 Medium | 1:46 | `xai/grok-4-20-medium.html` | 21887 | READY |
+| 263 | xAI | Grok 4.20 Extra High | 1:44 | `xai/grok-4-20-extra-high.html` | 33458 | READY |
+| 264 | xAI | Grok Build 0.1 | 3:11 | `xai/grok-build-0-1.html` | 22350 | READY |
+| 265 | xAI | Grok 4.5 High | 6:42 | `xai/grok-4-5-high.html` | 58089 | READY |
+| 266 | xAI | Grok 4.6 Extra High (OpenCode) | 9:43 | `xai/grok-4-6-extra-high-opencode.html` | 58671 | READY |
+| 267 | xAI | Grok 4.6 Extra High (Codex) | 63:28 | `xai/grok-4-6-extra-high-codex.html` | 43921 | READY |
+| 268 | xAI | Grok 4.6 Extra High (Grok Build) | 22:49 | `xai/grok-4-6-extra-high-grok-build.html` | 116867 | READY |
+| 269 | xAI | Grok 4.7 Low | 14:11 | `xai/grok-4-7-low.html` | 80711 | READY |
+| 270 | xAI | Grok 4.7 Medium | 29:49 | `xai/grok-4-7-medium.html` | 130054 | READY |
+| 271 | xAI | Grok 4.7 High | 30:04 | `xai/grok-4-7-high.html` | 125030 | READY |
+| 272 | xAI | Grok 4.7 Extra High | 43:51 | `xai/grok-4-7-extra-high.html` | 164644 | READY |
+| 273 | Xiaomi | MiMo V2 Flash | 0:43 | `xiaomi/mimo-v2-flash.html` | 35345 | READY |
+| 274 | Xiaomi | MiMo V2 Omni | 1:30 | `xiaomi/mimo-v2-omni.html` | 36611 | READY |
+| 275 | Xiaomi | MiMo V2 Pro | 3:13 | `xiaomi/mimo-v2-pro.html` | 32130 | READY |
+| 276 | Xiaomi | MiMo V2.5 Flash | 3:24 | `xiaomi/mimo-v2-5-flash.html` | 22175 | READY |
+| 277 | Xiaomi | MiMo V2.5 Pro | 4:59 | `xiaomi/mimo-v2-5-pro.html` | 26219 | READY |
+| 278 | Xiaomi | MiMo V2.6 Flash | 227:40 | `xiaomi/mimo-v2-6-flash.html` | 179604 | READY |
+| 279 | Xiaomi | MiMo V2.6 Pro | пусто | `xiaomi/mimo-v2-6-pro.html` | 0 | PLACEHOLDER |
+| 280 | Z.ai | GLM 4.5 Air Thinking | 1:28 | `z-ai/glm-4-5-air-thinking.html` | 26093 | READY |
+| 281 | Z.ai | GLM 4.5 Thinking | 1:40 | `z-ai/glm-4-5-thinking.html` | 28913 | READY |
+| 282 | Z.ai | GLM 4.6 Thinking | 4:35 | `z-ai/glm-4-6-thinking.html` | 38595 | READY |
+| 283 | Z.ai | GLM 4.6V Thinking | 1:50 | `z-ai/glm-4-6v-thinking.html` | 26355 | READY |
+| 284 | Z.ai | GLM 4.7 Flash | 1:21 | `z-ai/glm-4-7-flash.html` | 21828 | READY |
+| 285 | Z.ai | GLM 4.7 | 2:27 | `z-ai/glm-4-7.html` | 35817 | READY |
+| 286 | Z.ai | GLM 4.7 Thinking | 2:51 | `z-ai/glm-4-7-thinking.html` | 29023 | READY |
+| 287 | Z.ai | GLM 5 | 2:57 | `z-ai/glm-5.html` | 42193 | READY |
+| 288 | Z.ai | GLM 5 Thinking | 6:35 | `z-ai/glm-5-thinking.html` | 34580 | READY |
+| 289 | Z.ai | GLM 5.1 | 1:48 | `z-ai/glm-5-1.html` | 35978 | READY |
+| 290 | Z.ai | GLM 5.1 Thinking | 17:20 | `z-ai/glm-5-1-thinking.html` | 37950 | READY |
+| 291 | Z.ai | GLM 5.3 Flash | 108:00 | `z-ai/glm-5-3-flash.html` | 116684 | READY |
+| 292 | Z.ai | GLM 5.3 | 27:49 | `z-ai/glm-5-3.html` | 94094 | READY |
+| 293 | Z.ai | GLM 5.4 | пусто | `z-ai/glm-5-4.html` | 0 | PLACEHOLDER |
