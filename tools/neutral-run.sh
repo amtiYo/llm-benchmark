@@ -56,6 +56,12 @@
 #       и заканчивает сам. Только для codex (режим persistent без потолка времени) и только
 #       вручную: другие агенты неверно поймут «время вышло»
 #
+#   BENCH_FINISH_MIN=450 tools/neutral-run.sh claude … B-P2
+#       через 450 минут чистой работы раннер сам останавливает агента и сразу продолжает ту же
+#       сессию текстом из prompts/B-finish.txt: пора заканчивать, но доделать можно спокойно.
+#       Жёсткой остановки после этого нет. Ожидание лимитов и пауза в счёт не идут, порог
+#       хранится в run.meta и переживает pause/resume. Текст рассчитан на 450 минут
+#
 # Переменные окружения:
 #   BENCH_PROFILES  где лежат доступы агентов (по умолчанию ~/.bench-profiles); сам HOME
 #                   на каждый прогон новый, из профиля берутся только ссылки на ключи,
@@ -64,6 +70,7 @@
 #   BENCH_RUNS      где оставлять папки прогонов B-* (по умолчанию ~/bench-runs)
 #   BENCH_BLENDER_MCP  папка сервера Blender MCP (по умолчанию ~/Dev/vendor/blender_mcp/mcp)
 #   BENCH_RETRY_MIN    B-*: сколько минут ждать после лимита или обрыва перед продолжением сессии (15)
+#   BENCH_FINISH_MIN   B-*: через сколько минут работы сказать агенту, что пора заканчивать (не задано: никогда)
 #   BENCH_MAX_RESUMES  B-*: сколько раз продолжать сессию, прежде чем сдаться (200)
 #   BENCH_CATALOG_CLONE  opencode: дописать в каталог модель, которой там ещё нет, копией похожей
 #                        "provider/new-id=existing-id", например
@@ -71,6 +78,7 @@
 
 set -u
 zmodload zsh/datetime
+zmodload zsh/system   # sysparams[pid] в стороже
 SCRIPT_DIR=${0:A:h}
 REPO=${SCRIPT_DIR:h}
 PROFILES=${BENCH_PROFILES:-$HOME/.bench-profiles}
@@ -382,6 +390,13 @@ read_kv() {   # файл префикс: строки key=value -> переме�
   while IFS='=' read -r k v; do [[ $k =~ '^[a-z_]+$' ]] && typeset -g "$2_$k=$v"; done < $1
 }
 descendants() { local p; for p in $(pgrep -P $1); do print -- $p; descendants $p; done }
+# всё, что запустил агент: редактор и игру он часто пускает в фоне, они уходят от родителя,
+# поэтому ищем ещё и по пути проекта
+run_procs() {   # папка прогона, корневой процесс
+  descendants $2
+  pgrep -f -- "$1/"
+  lsof -a -c Blender -d cwd -Fpn 2>/dev/null | awk -v r="$1/" '/^p/{p=substr($0,2)} /^n/{if(index(substr($0,2),r)==1) print p}'
+}
 
 if [[ ${1:-} == pause ]]; then
   run=${${2:?"pause: укажи папку прогона"}:A}
@@ -389,11 +404,8 @@ if [[ ${1:-} == pause ]]; then
   read_kv $run/run.meta m; read_kv $run/run.state s
   now=$EPOCHSECONDS waited=${s_waited:-0}
   [[ -n ${s_wait_start:-} ]] && waited=$(( waited + now - s_wait_start ))
-  procs=($(descendants $s_runner))
-  # редактор и игру агент часто пускает в фоне: они уходят от родителя, ищем по пути проекта
-  procs+=(${(f)"$(pgrep -f -- "$run/" | grep -vx $$)"})
-  procs+=(${(f)"$(lsof -a -c Blender -d cwd -Fpn 2>/dev/null | awk -v r="$run/" '/^p/{p=substr($0,2)} /^n/{if(index(substr($0,2),r)==1) print p}')"})
-  procs=(${(u)procs:#})
+  procs=($(run_procs $run $s_runner))
+  procs=(${(u)procs:#$$})
   kill -KILL $s_runner 2>/dev/null
   (( ${#procs} )) && { kill -TERM $procs 2>/dev/null; sleep 5; kill -KILL $procs 2>/dev/null }
   elapsed=$(( m_elapsed + now - s_seg_start - waited ))
@@ -486,6 +498,7 @@ if (( RESUME_RUN )); then
 else
   (( KIT )) && [[ $agent == claude || $agent == vibe ]] && SID=$(uuidgen | tr A-Z a-z)
   (( KIT )) && print -l -- agent=$agent model=$model effort=$effort dest=$dest pid=$pid sid=$SID elapsed=0 > $run/run.meta
+  (( KIT )) && [[ -n ${BENCH_FINISH_MIN:-} ]] && print -- finish_min=$BENCH_FINISH_MIN >> $run/run.meta
   # cursor-agent обновляется сам: версия на старте, чтобы было видно, если поменялась посреди прогона
   (( KIT )) && [[ $agent == grok-build ]] && print -- "cli=$(cursor-agent --version 2>/dev/null)" >> $run/run.meta
   (( KIT )) && [[ $agent == vibe ]] && print -- "cli=$(vibe --version 2>/dev/null)" >> $run/run.meta
@@ -567,8 +580,38 @@ print -- "agent:   $agent  model: $model  effort: $effort  prompt: $pid"
 # без слов из hit_limit: агент печатает промпт в лог, иначе раннер примет его за новый лимит
 CONTINUE="Your session was interrupted. Continue the task where you left off."
 start=$EPOCHSECONDS waited=0 resumes=0
+# сторож BENCH_FINISH_MIN: отдельный процесс, время считает по run.state (ожидание лимитов не идёт).
+# В срок ставит метку run.finish и останавливает агента; цикл ниже продолжает сессию текстом B-finish
+finish_watch() {   # минуты
+  local me=$sysparams[pid] now p; local -a procs
+  while sleep ${BENCH_FINISH_POLL:-20}; do
+    kill -0 $$ 2>/dev/null || return
+    [[ -f $run/run.state ]] || continue
+    unset s_wait_start; read_kv $run/run.state s; now=$EPOCHSECONDS
+    [[ -n ${s_wait_start:-} ]] && continue
+    (( prev + now - s_seg_start - s_waited >= $1 * 60 )) || continue
+    : > $run/run.finish
+    procs=(${(f)"$(run_procs $run $$)"})
+    # сам раннер, сторож и его дети остаются
+    for p in $$ $me $(descendants $me); do procs=(${procs:#$p}); done
+    procs=(${(u)procs:#})
+    kill -TERM $procs 2>/dev/null; sleep 5; kill -KILL $procs 2>/dev/null
+    return
+  done
+}
 write_state() { (( KIT )) && print -l -- runner=$$ seg_start=$start waited=$waited ${1:+wait_start=$1} > $run/run.state }
 write_state
+FINISH=$(<$SCRIPT_DIR/prompts/B-finish.txt)
+fmin=${BENCH_FINISH_MIN:-}
+(( RESUME_RUN )) && fmin=${m_finish_min:-}
+if (( KIT && RESUME_RUN )) && [[ -n ${m_finish_sent:-} ]]; then
+  CONTINUE="$CONTINUE $FINISH" fmin=
+fi
+watcher=
+if (( KIT )) && [[ -n $fmin ]]; then
+  rm -f $run/run.finish
+  finish_watch $fmin & watcher=$!
+fi
 if (( RESUME_RUN )); then
   printf 'resume:  сессия %s, уже отработано %d:%02d\n' $SID $(( prev / 3600 )) $(( prev % 3600 / 60 ))
   [[ -n $RESUME_MSG ]] && print -- "message: $RESUME_MSG"
@@ -580,17 +623,29 @@ fi
 # B-*: при лимите или обрыве ждём и продолжаем ту же сессию, а не начинаем заново.
 # Ctrl-C (130) останавливает прогон. Ожидание не входит в время прогона.
 retry_min=${BENCH_RETRY_MIN:-15} max_resumes=${BENCH_MAX_RESUMES:-200}
-while (( KIT && code != 130 && resumes < max_resumes )) && { (( code != 0 )) || hit_limit }; do
+while (( KIT && code != 130 && resumes < max_resumes )) && { [[ -f $run/run.finish ]] || (( code != 0 )) || hit_limit }; do
   [[ $agent == codex ]] && SID=$(grep -m1 -oE '^session id: [0-9a-f-]+' $run/agent.log | cut -d' ' -f3)
   [[ $agent == grok-build ]] && SID=$(grok_sid)
   [[ $agent == agy ]] && SID=$(agy_sid)
   [[ -n $SID ]] || { print -- "neutral-run: не нашёл id сессии, продолжить нечего"; break }
+  if [[ -f $run/run.finish ]]; then
+    wait $watcher 2>/dev/null; watcher=   # дождаться, пока сторож добьёт процессы
+    rm -f $run/run.finish
+    now=$(( prev + EPOCHSECONDS - start - waited ))
+    print -- finish_sent=$now >> $run/run.meta
+    printf 'neutral-run: %s, отработано %d:%02d, прошу агента заканчивать\n' $(date +%H:%M) $(( now / 3600 )) $(( now % 3600 / 60 ))
+    # если дальше будет лимит или обрыв, просьба повторится вместе с продолжением
+    CONTINUE="$CONTINUE $FINISH" RESUME=1
+    run_agent "$FINISH"; code=$?
+    continue
+  fi
   print -- "neutral-run: агент остановился (exit $code), $(date +%H:%M) жду $retry_min мин и продолжаю сессию $SID"
   t0=$EPOCHSECONDS; write_state $t0
   sleep $(( retry_min * 60 )); waited=$(( waited + EPOCHSECONDS - t0 )); write_state
   resumes=$(( resumes + 1 )) RESUME=1
   run_agent "$CONTINUE"; code=$?
 done
+[[ -n $watcher ]] && { kill $(descendants $watcher) $watcher 2>/dev/null; rm -f $run/run.finish }
 # время прогона: прошлые отрезки (до паузы) плюс этот, без ожидания лимитов
 secs=$(( prev + EPOCHSECONDS - start - waited ))
 if (( KIT )); then
